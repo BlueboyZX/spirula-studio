@@ -376,10 +376,14 @@ neither introduced nor fixed any of them.
   (3.78% of elements, max_abs 1.04e+07) and `raster_bwd_parity` (0.575%)
   are recorded as measured states only: they are not documented divergent
   tools, could be genuine pre-existing divergences, and blessing them as
-  expected would foreclose the investigation; 3 engine tools fail to
-  produce a dump (exit 127, an environment/invocation issue); and
-  `pca_reg_parity`'s self-check fails identically on both backends (a
-  tool/environment issue). None of these tools compiles triangle sources.
+  expected would foreclose the investigation; 2 engine tools failed to
+  produce a dump (exit 127) -- since root-caused as a fork regression
+  (an 8-entry world vector met the 6-entry launcher contracts) and
+  fixed on this branch: both now dump and compare on both backends,
+  while `eval_score_parity` has no dump mode and passes its default
+  run; and `pca_reg_parity`'s self-check fails identically on both
+  backends (a tool/environment issue). None of these tools compiles
+  triangle sources.
 - The literal string "ninja: no work to do." never prints on a no-op
   rebuild: the always-run source-check and lint custom targets are always
   scheduled. The generated-files-current proof is zero Building/Linking
