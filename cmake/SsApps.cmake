@@ -7,15 +7,15 @@
 # between the tools at run time: each entry point is what used to be its own
 # `main`, and a build with the GUI off produces a command-line binary that
 # needs neither a display nor GL.
-#
+
 # SS_SEPARATE_TOOLS additionally builds the old one-executable-per-tool
 # layout. Worth having for spirula-sfm in particular: on its own it does not
 # link the engine, so it stays a small, portable binary.
-#
+
 # Backend-agnostic: whichever backend module ran first left the engine to link
-# in SS_APP_LIBS. Two exceptions: the mesh tool is CUDA-only (the Vulkan
-# backend stubs the meshing kernels), and the SfM tool is Vulkan-only.
-#
+# in SS_APP_LIBS. One exception: the SfM tool is Vulkan-only; the mesh tool
+# builds on both backends (portable host side, kernels on each).
+
 # Dataset parsing, miniz and the embedded web viewer live in the engine
 # library (cmake/sources.txt), so every app target shares one build of them --
 # there are no source groups to list here.

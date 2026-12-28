@@ -108,6 +108,37 @@ the raster RGB / depth / transmittance / normal, on `triangle_parity`'s
 deterministic scene — its dump/compare tolerance and 1% edge-flip allowance
 match `triangle_parity`.
 
+The triangle primitive adds four more fixtures. `triangle_parity` renders a
+deterministic scene (seed 123456, 300 splats, 160×120, PINHOLE) through the
+Vulkan triangle projection and rasterizer and holds every output —
+projection depths, quantized AABBs, and the raster RGB / depth /
+transmittance / normal — to a CPU reference at |d| ≤ 5e-3 + 2e-3 |ref|,
+violations capped at 1% for borderline edge hit/miss flips.
+`triangle_grad_test` finite-differences all six triangle parameter groups
+(mean, quaternion, scale, hardness, DC and SH coefficients) against the
+shipped VJP wrappers, with the vertex derivation kept inside the
+differentiable chain; it is Vulkan-only because the backward pass is not
+ported to CUDA. `triangle_ply_test` round-trips triangle-tagged splat PLYs
+tensor-identical and pins the guards: a tagged file missing its columns
+fails loudly, merge refuses mixing tagged and untagged parts, and the
+non-PLY formats refuse the tag. `triangle_soup_test` holds the TriangleSoup
+adapter to the parity reference formulas and round-trips the written mesh
+through the mesh reader. Run them as `./build_vulkan/triangle_parity` and
+`./build_vulkan/triangle_grad_test` — ctest covers the app-level tests
+only; `triangle_ply_test` and `triangle_soup_test` are registered with ctest
+(cpu, headless), and `triangle_cross_parity` follows the dump/compare
+workflow above.
+
+Triangle training carries documented limits while the port is incomplete:
+training is Vulkan-only (the backward pass is not ported to CUDA; the
+forward runs on both backends), PINHOLE only (the FISHEYE backward was an
+empty stub in the Python era), densification is gated to the fixed seed
+count (the native densify is radii-keyed and triangles have no radii),
+`--packed 0` is required (packed triangle projection is not ported), the
+fused and grad-quant paths throw rather than approximate, and viewmat
+gradients are off. The design and its decisions live in
+docs/notes/triangle-splatting.md.
+
 Two tests carry a **relative-RMS gate** alongside the per-element one, for the
 same reason: they contain discrete per-pixel or per-splat decisions that flip
 wherever an architecture's rounding differs from the reference's, so a handful
@@ -254,6 +285,12 @@ display (`DISPLAY=:0`).
 A scripted run that serves the viewer needs **`--keep-viewer-alive 0`**, or
 the process hangs at exit waiting on it.
 
+A visual render dump of a trained triangle scene is a known gap: the
+headless GL path is a hidden GLFW window with no EGL backend
+(`src/app/gui/render/HeadlessGl.h`), and the repo carries no
+`project.json` fixture, so producing one needs a display and a
+GUI-generated project.
+
 ## 3. What is gone
 
 The Python suite this document used to describe -- `tests/python/`, the
@@ -314,7 +351,42 @@ as GPU image caching. It runs without a GPU on either backend.
 | the web viewer's `HttpServer` | `http_server_test` (CPU, not Windows): a connection that never sends stalls neither other requests nor `stop()` |
 | how a laser scan's depth and normal maps are drawn (`app/ScanDepth.h`, `scandepth/`) | `scan_depth_test` (CPU); `scan_depth_gpu_test` holds the device to the host for every lens model, on each vendor's GPU at hand (`SS_VK_DEVICE`) |
 | how masking or depth/normal work is split across GPUs | `inference_worker_test`, `inference_worker_devices_test`, `mask_worker_manifest_test`, `geometry_model_budget_test` (CPU); `mask_worker_parity_test` with a cached model on one GPU, then two |
+| the triangle primitive — projection, rasterization, forward or backward | `triangle_parity` + `triangle_grad_test` on Vulkan; `triangle_cross_parity` dump/compare across backends |
+| triangle PLY export, merge, or checkpoint capture | `triangle_ply_test` |
+| the triangle soup-to-mesh adapter (`src/mesh/TriangleSoup.h`) | `triangle_soup_test`, then `spirula mesh <checkpoint>` on a triangle-tagged run |
+| the primitive config choices or the GUI primitive lists | `train_config_test`; the five-entry lists and `spirula train --help` |
 | anything | one short training run per backend on a public scene |
+
+### Pre-existing failures and measured states (recorded 2026-12-28)
+
+Recorded so a later change is not blamed for them; the triangle work
+neither introduced nor fixed any of them.
+
+- `render_project_test` fails on MSVC only: the MSVC STL parses the
+  hex-float literal `0x1p0` in a way the test does not expect. It fails
+  identically on the unmodified base revision, so it is a toolchain issue,
+  not a branch regression (root-caused with a standalone probe).
+- The first CUDA-backend parity measurement on this machine (2026-12-28;
+  the first CUDA build here, so no earlier baseline existed) covers 28
+  tools: 20 pass the cross-backend comparison; 4 diverge — `msloss_parity`
+  fits the documented band in §1 (relative RMS is the discriminator, and it
+  sits at the documented divergence's order) and `render_parity` sits
+  slightly over the documented 0.2% blit cap, while `projection_parity`
+  (3.78% of elements, max_abs 1.04e+07) and `raster_bwd_parity` (0.575%)
+  are recorded as measured states only: they are not documented divergent
+  tools, could be genuine pre-existing divergences, and blessing them as
+  expected would foreclose the investigation; 3 engine tools fail to
+  produce a dump (exit 127, an environment/invocation issue); and
+  `pca_reg_parity`'s self-check fails identically on both backends (a
+  tool/environment issue). None of these tools compiles triangle sources.
+- The literal string "ninja: no work to do." never prints on a no-op
+  rebuild: the always-run source-check and lint custom targets are always
+  scheduled. The generated-files-current proof is zero Building/Linking
+  actions (BUILD_ACTIONS: 0) on the second build.
+- `spirula <preset>` is not a subcommand: an unrecognized first argument
+  falls through to the GUI main and hangs headless with no output. The
+  registered headless CLIs are `spirula train`, `spirula mesh`, and
+  `spirula render`.
 
 ## H.265 retained-reference regression
 
