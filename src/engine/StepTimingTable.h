@@ -186,6 +186,7 @@
   X("ppisp_image.ppisp_reg_raw_fwd",                 Appearance,  Images) \
   X("projection_bwd.projection_bwd_3dgs",            Backward,    Splats) \
   X("projection_bwd.projection_bwd_3dgut",           Backward,    Splats) \
+  X("projection_bwd_triangle.projection_bwd_triangle", Backward, Splats) \
   X("projection_fwd.projection_fwd_3dgs",            Render,      Splats) \
   X("projection_fwd.projection_fwd_3dgut",           Render,      Splats) \
   X("projection_fwd.projection_packed_fwd",          Render,      Splats) \
@@ -200,7 +201,9 @@
   X("quantile.qt_select_pass",                       Scope,       Scope) \
   X("rasterize_bwd.rasterize_bwd_2d",                Backward,    SplatsPixels) \
   X("rasterize_bwd.rasterize_bwd_3dgut",             Backward,    SplatsPixels) \
+  X("rasterize_bwd.rasterize_bwd_triangle",          Backward,    SplatsPixels) \
   X("rasterize_bwd_nodepth.rasterize_bwd_3dgut_nodepth", Backward, SplatsPixels) \
+  X("rasterize_bwd_nodepth.rasterize_bwd_triangle_nodepth", Backward, SplatsPixels) \
   X("rasterize_fwd.rasterize_fwd_2d",                Render,      SplatsPixels) \
   X("rasterize_fwd.rasterize_fwd_3dgut",             Render,      SplatsPixels) \
   X("rasterize_fwd_triangle.rasterize_fwd_triangle", Render, SplatsPixels) \

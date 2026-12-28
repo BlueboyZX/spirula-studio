@@ -19,6 +19,9 @@
 #include "screen.slang"
 #include "atomic_float.slang"
 #include "dist_spec.slang"
+// Triangle device math + TS-4 VJP wrappers (pragma-once; projection_utils is
+// already parsed above, so this adds only the triangle functions).
+#include "shaders/primitive_opaque_triangle.slang"
 
 [SpecializationConstant]
 const int kCameraModel = 0;   // CameraModelType; 3dgut entry only
@@ -1109,6 +1112,434 @@ void rasterize_bwd_3dgut(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
                 if (kMaxWeight != 0 && max_weight > 0.0f)
                     atomic_max_f32_nonneg(p.o_max_weight + splat_wid,
                                           max_weight * p.max_weight_scale);
+            }
+        }
+
+        int rem = max(0, count - num_batches * (int)RB_THREADS);
+        GroupMemoryBarrierWithGroupSync();
+        int t_surv = 0, t_ssid = 0;
+        if (int(tid) < rem) {
+            int src = num_batches * (int)RB_THREADS + int(tid);
+            t_surv = _rb_surv[src];
+            t_ssid = _rb_ssid[src];
+        }
+        GroupMemoryBarrierWithGroupSync();
+        if (int(tid) < rem) {
+            _rb_surv[tid] = t_surv;
+            _rb_ssid[tid] = t_ssid;
+        }
+        count = rem;
+        GroupMemoryBarrierWithGroupSync();
+    }
+
+    // ---- viewmat gradient tail ----
+    if (kViewmatGrad != 0) {
+        float3x3 v_R;
+        float3 v_t;
+        transform_ray_o_vjp(R, tvec, total_v_ray_o, v_R, v_t);
+        for (uint pix = tid; pix < active_count; pix += RB_THREADS) {
+            float4 rb = _rb_raybin[pix];
+            float3 raydir = undo_transform_ray_d(R, rb.xyz);
+            float3x3 v_R_delta;
+            float3 tmp;
+            transform_ray_d_vjp(R, raydir, _rb_vrayd[pix], v_R_delta, tmp);
+            v_R += v_R_delta;
+        }
+        float* v_viewmat = p.v_viewmats + image_id * 16;
+        _rb3_reduce_add(v_viewmat + 0, v_R[0].x, tid);
+        _rb3_reduce_add(v_viewmat + 1, v_R[0].y, tid);
+        _rb3_reduce_add(v_viewmat + 2, v_R[0].z, tid);
+        _rb3_reduce_add(v_viewmat + 3, v_t.x, tid);
+        _rb3_reduce_add(v_viewmat + 4, v_R[1].x, tid);
+        _rb3_reduce_add(v_viewmat + 5, v_R[1].y, tid);
+        _rb3_reduce_add(v_viewmat + 6, v_R[1].z, tid);
+        _rb3_reduce_add(v_viewmat + 7, v_t.y, tid);
+        _rb3_reduce_add(v_viewmat + 8, v_R[2].x, tid);
+        _rb3_reduce_add(v_viewmat + 9, v_R[2].y, tid);
+        _rb3_reduce_add(v_viewmat + 10, v_R[2].z, tid);
+        _rb3_reduce_add(v_viewmat + 11, v_t.z, tid);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Triangle backward (TS-4): the 3dgut eval3d skeleton with the triangle
+// fragment. Split: v_verts -> map VJP -> mean/quat/scale; v_rgbs -> base
+// (SCRT rgb) + ch (world); v_hardness -> world. RGB_DN normal; non-packed.
+// ---------------------------------------------------------------------------
+struct RasterTriangleBwdParams {  // via params ring
+    float* means;
+    float* quats;
+    float* scales;     // WORLD scales (fragment load)
+    float* hardness;   // [N, h_stride]
+    float* ch_coeffs;  // [N, c_stride]
+    float* s_screen;   // [.., SCRT_STRIDE]
+    float* viewmats;     // [I,16]
+    float4* intrins;     // [I]
+    float* dist_coeffs;  // [I,8] (fallback-backed)
+    uint2* aabb;         // packed, aabb16.slang
+    int* tile_offsets;
+    int* flatten_ids;
+    float* render_Ts;
+    int* last_ids;
+    float* out_rgb;
+    float* out_depth;
+    float* out_normal;
+    float* dist_rgb;
+    float* dist_depth;
+    float* dist_normal;
+    float* v_out_rgb;
+    float* v_out_depth;
+    float* v_render_Ts;
+    float* v_median;
+    float* v_dist_rgb;
+    float* v_dist_depth;
+    float* v_out_normal;
+    float* v_dist_normal;
+    float* v_means;
+    float* v_quats;
+    float* v_scales;
+    float* v_hardness;   // [N, h_stride]
+    float* v_ch_coeffs;  // [N, c_stride]
+    float* v_s_screen;   // [.., SCRT_STRIDE]; rgb slot only
+    float* v_viewmats;   // [I,16], kViewmatGrad
+    uint32_t I;
+    uint32_t N;
+    uint32_t n_isects;
+    uint32_t width;
+    uint32_t height;
+    uint32_t tile_width;
+    uint32_t tile_height;
+    uint32_t macro_log2;
+    uint32_t h_stride;
+    uint32_t c_stride;
+    float v_dist_rgb_per_depth;
+    uint32_t state_flags;  // kRb*
+    uint32_t _pad0;
+    uint32_t _pad1;
+};
+
+struct FragTri_ {
+    float3 verts[3];
+    float2 hardness;
+    float3 base;
+    float3 ch0;
+    float3 ch1;
+};
+
+struct VFragTri_ {
+    float3 v_verts[3];
+    float2 v_hardness;
+    float3 v_base;
+    float3 v_ch0;
+    float3 v_ch1;
+};
+
+// One sweep step for the triangle entry. Vertex colours are rebuilt from
+// (base, ch0, ch1) as the forward's batch load does; the bundled VJP
+// differentiates the max(base +/- ch, 0) clamp itself (mask "base +/- ch >= 0").
+[ForceInline]
+void _rbt_step(RasterTriangleBwdParams p, int pix_id, int active_count,
+               int splat_idx, bool active, float3 ray_o, FragTri_ splat,
+               inout VFragTri_ v_splat, inout float3 total_v_ray_o) {
+    if (pix_id < 0 || pix_id >= active_count || !active) return;
+    float4 rb = _rb_raybin[pix_id];
+    if (splat_idx > asint(rb.w)) return;
+    float3 ray_d = rb.xyz;
+
+    float alpha = evaluate_alpha_opaque_triangle(splat.verts, splat.hardness,
+                                                 ray_o, ray_d);
+    if (alpha <= ALPHA_THRESHOLD) return;
+
+    float3 rgbs[3];
+    rgbs[0] = max(splat.base + splat.ch0, 0.0f);
+    float s75 = sqrt(0.75f);
+    rgbs[1] = max(splat.base - splat.ch0 * 0.5f + splat.ch1 * s75, 0.0f);
+    rgbs[2] = max(splat.base - splat.ch0 * 0.5f - splat.ch1 * s75, 0.0f);
+    float3 c_rgb;
+    float c_depth;
+    evaluate_color_opaque_triangle(splat.verts, rgbs, ray_o, ray_d,
+                                   c_rgb, c_depth);
+    if (c_depth <= 0.0f) return;
+    float3 c_normal = normalize(cross(splat.verts[1] - splat.verts[0],
+                                      splat.verts[2] - splat.verts[0]));
+    if (dot(c_normal, ray_d) > 0.0f)
+        c_normal = -c_normal;
+    float4 color = float4(c_rgb, c_depth);
+
+    float v_alpha;
+    float4 v_color;
+    float3 v_normal;
+    _rb_pixel_grad(pix_id, alpha, color, c_normal, v_alpha, v_color,
+                   v_normal);
+
+    // nodepth: the depth gradient is unbound. Unlike the 3dgut entry this
+    // keeps v_normal — a triangle always renders a normal (RGB_DN) and the
+    // engine binds it whenever the loss reads one.
+#ifdef SS_RASTER_NODEPTH
+    v_color.w = 0.0f;
+#endif
+
+    float3 v_verts[3];
+    float2 v_hardness;
+    float3 v_base, v_ch0, v_ch1, v_ray_o_a, v_ray_d_a;
+    evaluate_opaque_triangle_frag_vjp(splat.verts, splat.base, splat.ch0,
+                                      splat.ch1, splat.hardness, ray_o, ray_d,
+                                      v_alpha, v_color.xyz, v_color.w,
+                                      v_normal, v_verts, v_base, v_ch0, v_ch1,
+                                      v_hardness, v_ray_o_a, v_ray_d_a);
+    v_splat.v_verts[0] += v_verts[0];
+    v_splat.v_verts[1] += v_verts[1];
+    v_splat.v_verts[2] += v_verts[2];
+    v_splat.v_hardness += v_hardness;
+    v_splat.v_base += v_base;
+    v_splat.v_ch0 += v_ch0;
+    v_splat.v_ch1 += v_ch1;
+
+    if (kViewmatGrad != 0) {
+        total_v_ray_o += v_ray_o_a;
+        _rb_vrayd[pix_id] += v_ray_d_a;
+    }
+}
+
+#ifdef SS_RASTER_NODEPTH
+[ForceInline]
+void rasterize_bwd_triangle_body(uint3 wg, uint tid,
+                                 uniform RasterTriangleBwdParams* pp) {
+#else
+[shader("compute")]
+[numthreads(32, 1, 1)]
+void rasterize_bwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
+                            uniform RasterTriangleBwdParams* pp) {
+#endif
+    RasterTriangleBwdParams p = *pp;
+    uint image_id = wg.x;
+    uint tile_id = macro_tile_id(wg.y * TILE_SIZE_DY / TILE_SIZE_Y,
+                                 wg.z * TILE_SIZE_DX / TILE_SIZE_X,
+                                 p.tile_width, p.macro_log2);
+    uint img_off = image_id * p.height * p.width;
+
+    float* vm = p.viewmats + image_id * 16;
+    float3x3 R;
+    [ForceUnroll]
+    for (int r = 0; r < 3; r++)
+        R[r] = float3(vm[4 * r + 0], vm[4 * r + 1], vm[4 * r + 2]);
+    float3 tvec = float3(vm[3], vm[7], vm[11]);
+    float4 intrin = p.intrins[image_id];
+    float3 ray_o = transform_ray_o(R, tvec);
+    float3 total_v_ray_o = float3(0.0f);
+    uint wsize = WaveGetLaneCount();
+    uint n_waves = RB_THREADS / wsize;
+
+    // ---- load and compact active pixels (2 passes of 32 threads) ----
+    if (tid == 0) _rb_binmax = 0u;
+    GroupMemoryBarrierWithGroupSync();
+    int bin_local = -1;
+    uint active_count = 0u;
+    for (uint pix0 = 0; pix0 < RB_BLOCK; pix0 += RB_THREADS) {
+        uint orig_pix = pix0 + tid;
+        int gx = int(wg.z * TILE_SIZE_DX) + int(orig_pix % TILE_SIZE_DX);
+        int gy = int(wg.y * TILE_SIZE_DY) + int(orig_pix / TILE_SIZE_DX);
+        uint gpix = uint(gy) * p.width + uint(gx);
+        bool inside = (gx < int(p.width) && gy < int(p.height));
+        int bin_final = inside ? p.last_ids[img_off + gpix] : -1;
+        bool keep = !kRbCompact ||
+                    (inside && bin_final >= 0 &&
+                     _rb_pixel_has_grad(
+                         img_off + gpix, gpix, p.v_out_rgb, p.v_out_depth,
+                         p.v_render_Ts + img_off, p.v_median, p.v_dist_rgb,
+                         p.v_dist_depth, p.v_out_normal, p.v_dist_normal,
+                         p.state_flags));
+        float3 ray_d = float3(0.0f);
+        if (keep) {
+            float px = float(gx) + 0.5f;
+            float py = float(gy) + 0.5f;
+            float3 raydir = float3(0.0f);
+            bool ray_ok = false;
+            SS_DISPATCH_DIST(_rb_ray)
+            if (kRbCompact) keep = ray_ok;
+            else inside = inside && ray_ok;
+            ray_d = transform_ray_d(R, raydir);
+        }
+        uint slot = orig_pix, batch_active = RB_THREADS;
+        if (kRbCompact) {
+            uint pos;
+            _rb_wave_compact(tid, keep, n_waves, wsize, pos, batch_active);
+            slot = active_count + pos;
+        }
+        if (keep) {
+            bin_local = max(bin_local, bin_final);
+            _rb_raybin[slot] = float4(ray_d, asfloat(bin_final));
+            if (kViewmatGrad != 0) _rb_vrayd[slot] = float3(0.0f);
+            // awmap is dead for triangle (kAccumWeight=0 until TS-5): pass the
+            // v_median placeholder (null_fallback, also unread) rather than a
+            // nullptr literal, whose int64 null would pull in Int64.
+            _rb_load_pixel_state(
+                slot, inside, img_off + gpix, p.render_Ts + img_off,
+                p.v_render_Ts + img_off, gpix, p.out_rgb, p.out_depth,
+                p.dist_rgb, p.dist_depth, p.v_out_rgb, p.v_out_depth,
+                p.v_dist_rgb, p.v_dist_depth, p.v_median, p.v_median,
+                p.state_flags, p.v_dist_rgb_per_depth);
+            _rb_load_normal_state(slot, inside, img_off + gpix, p.out_normal,
+                                  p.dist_normal, p.v_out_normal,
+                                  p.v_dist_normal, p.state_flags, R);
+        }
+        active_count += batch_active;
+    }
+    if (active_count == 0u) return;
+    if (!kRbCompact) active_count = RB_BLOCK;  // a constant sweep bound
+    { uint prev; InterlockedMax(_rb_binmax, uint(bin_local + 1), prev); }
+    GroupMemoryBarrierWithGroupSync();
+    int bin_max = int(_rb_binmax) - 1;
+
+    int range_start = p.tile_offsets[image_id * p.tile_height * p.tile_width +
+                                     tile_id];
+    int range_end =
+        (image_id == p.I - 1 &&
+         tile_id == p.tile_width * p.tile_height - 1)
+            ? int(p.n_isects)
+            : p.tile_offsets[image_id * p.tile_height * p.tile_width +
+                             tile_id + 1];
+
+    float cull_bx0 = float(wg.z * TILE_SIZE_DX);
+    float cull_by0 = float(wg.y * TILE_SIZE_DY);
+
+    // Nothing past the tile's deepest surviving fragment can contribute.
+    int count = 0;
+    for (int scan_end = min(range_end - 1, bin_max); scan_end >= range_start || count > 0;) {
+        int s = scan_end;
+        while (s >= range_start && count <= SURV_CAP - (int)RB_THREADS) {
+            int gi = s - int(tid);
+            bool ok = false;
+            int c_sid = 0;
+            if (gi >= range_start) {
+                int sid = p.flatten_ids[gi];
+                c_sid = sid;
+                // The forward's cull (rasterize_fwd_triangle.slang): the
+                // projected bounds alone — a triangle has no slab.
+                float* c_row = scrt_row(p.s_screen, sid);
+                ok = scrt_opac(c_row) > ALPHA_THRESHOLD &&
+                    aabb_reaches_micro_tile(
+                        aabb16_decode(p.aabb[sid], p.width, p.height),
+                        cull_bx0, cull_by0, float(TILE_SIZE_DX));
+            }
+            uint pos, total;
+            _rb_wave_compact(tid, ok, n_waves, wsize, pos, total);
+            if (ok) {
+                int dst = count + int(pos);
+                _rb_surv[dst] = gi;
+                _rb_ssid[dst] = c_sid;
+            }
+            count += int(total);
+            s -= int(RB_THREADS);
+        }
+        scan_end = s;
+        GroupMemoryBarrierWithGroupSync();
+
+        // A partial batch costs a whole diagonal sweep, so only the very last
+        // one is allowed to be short; the tail rides into the next round.
+        bool drain = scan_end < range_start;
+        int num_batches = drain ? (count + (int)RB_THREADS - 1) / (int)RB_THREADS
+                                : count / (int)RB_THREADS;
+        for (int b = 0; b < num_batches; b++) {
+            int surv_pos = b * (int)RB_THREADS + int(tid);
+            bool active = surv_pos < count;
+            int splat_idx = active ? _rb_surv[surv_pos] : (range_start - 1);
+            int batch_size = min((int)RB_THREADS, count - b * (int)RB_THREADS);
+
+            FragTri_ splat;
+            splat.verts[0] = float3(0.0f);
+            splat.verts[1] = float3(0.0f);
+            splat.verts[2] = float3(0.0f);
+            splat.hardness = float2(0.0f);
+            splat.base = float3(0.0f);
+            splat.ch0 = float3(0.0f);
+            splat.ch1 = float3(0.0f);
+            VFragTri_ v_splat;
+            v_splat.v_verts[0] = float3(0.0f);
+            v_splat.v_verts[1] = float3(0.0f);
+            v_splat.v_verts[2] = float3(0.0f);
+            v_splat.v_hardness = float2(0.0f);
+            v_splat.v_base = float3(0.0f);
+            v_splat.v_ch0 = float3(0.0f);
+            v_splat.v_ch1 = float3(0.0f);
+            uint splat_sid = 0;
+            uint splat_wid = 0;
+            float3 mean = float3(0.0f);
+            float4 quat = float4(1, 0, 0, 0);
+            float3 wscale = float3(0.0f);
+            if (active) {
+                splat_sid = uint(_rb_ssid[surv_pos]);
+                splat_wid = splat_sid % p.N;  // non-packed only
+                mean = float3(p.means[3 * splat_wid],
+                              p.means[3 * splat_wid + 1],
+                              p.means[3 * splat_wid + 2]);
+                quat = float4(p.quats[4 * splat_wid],
+                              p.quats[4 * splat_wid + 1],
+                              p.quats[4 * splat_wid + 2],
+                              p.quats[4 * splat_wid + 3]);
+                wscale = float3(p.scales[3 * splat_wid],
+                                p.scales[3 * splat_wid + 1],
+                                p.scales[3 * splat_wid + 2]);
+                map_opaque_triangle(mean, quat, wscale, splat.verts[0],
+                                    splat.verts[1], splat.verts[2]);
+                splat.hardness = float2(p.hardness[splat_wid * p.h_stride],
+                                        p.hardness[splat_wid * p.h_stride + 1]);
+                float* s_row = scrt_row(p.s_screen, int(splat_sid));
+                splat.base = scrt_rgb(s_row);
+                splat.ch0 = float3(p.ch_coeffs[splat_wid * p.c_stride + 0],
+                                   p.ch_coeffs[splat_wid * p.c_stride + 1],
+                                   p.ch_coeffs[splat_wid * p.c_stride + 2]);
+                splat.ch1 = float3(p.ch_coeffs[splat_wid * p.c_stride + 3],
+                                   p.ch_coeffs[splat_wid * p.c_stride + 4],
+                                   p.ch_coeffs[splat_wid * p.c_stride + 5]);
+            }
+
+            for (int t = 0; t < batch_size + int(active_count) - 1; t++) {
+                _rbt_step(p, t - int(tid), int(active_count), splat_idx,
+                          active, ray_o, splat, v_splat, total_v_ray_o);
+                GroupMemoryBarrierWithGroupSync();
+            }
+
+            if (active) {
+                // The vertex derivation inverted: v_verts -> mean/quat/scale.
+                float3 v_mean;
+                float4 v_quat;
+                float3 v_scale;
+                map_opaque_triangle_vjp(mean, quat, wscale, v_splat.v_verts[0],
+                                        v_splat.v_verts[1], v_splat.v_verts[2],
+                                        v_mean, v_quat, v_scale);
+                _rb_atomic_add(p.v_means + 3 * splat_wid, v_mean.x);
+                _rb_atomic_add(p.v_means + 3 * splat_wid + 1, v_mean.y);
+                _rb_atomic_add(p.v_means + 3 * splat_wid + 2, v_mean.z);
+                _rb_atomic_add(p.v_quats + 4 * splat_wid, v_quat.x);
+                _rb_atomic_add(p.v_quats + 4 * splat_wid + 1, v_quat.y);
+                _rb_atomic_add(p.v_quats + 4 * splat_wid + 2, v_quat.z);
+                _rb_atomic_add(p.v_quats + 4 * splat_wid + 3, v_quat.w);
+                _rb_atomic_add(p.v_scales + 3 * splat_wid, v_scale.x);
+                _rb_atomic_add(p.v_scales + 3 * splat_wid + 1, v_scale.y);
+                _rb_atomic_add(p.v_scales + 3 * splat_wid + 2, v_scale.z);
+                _rb_atomic_add(p.v_hardness + splat_wid * p.h_stride,
+                               v_splat.v_hardness.x);
+                _rb_atomic_add(p.v_hardness + splat_wid * p.h_stride + 1,
+                               v_splat.v_hardness.y);
+                _rb_atomic_add(p.v_ch_coeffs + splat_wid * p.c_stride + 0,
+                               v_splat.v_ch0.x);
+                _rb_atomic_add(p.v_ch_coeffs + splat_wid * p.c_stride + 1,
+                               v_splat.v_ch0.y);
+                _rb_atomic_add(p.v_ch_coeffs + splat_wid * p.c_stride + 2,
+                               v_splat.v_ch0.z);
+                _rb_atomic_add(p.v_ch_coeffs + splat_wid * p.c_stride + 3,
+                               v_splat.v_ch1.x);
+                _rb_atomic_add(p.v_ch_coeffs + splat_wid * p.c_stride + 4,
+                               v_splat.v_ch1.y);
+                _rb_atomic_add(p.v_ch_coeffs + splat_wid * p.c_stride + 5,
+                               v_splat.v_ch1.z);
+                // The base colour rides the SCRT screen row; its opac slot is
+                // a culling copy of hardness.x and takes no gradient.
+                float* v_row = scrt_row(p.v_s_screen, int(splat_sid));
+                _rb_atomic_add(v_row + SCRT_RGB, v_splat.v_base.x);
+                _rb_atomic_add(v_row + SCRT_RGB + 1, v_splat.v_base.y);
+                _rb_atomic_add(v_row + SCRT_RGB + 2, v_splat.v_base.z);
             }
         }
 
