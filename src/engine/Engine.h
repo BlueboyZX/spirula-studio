@@ -71,6 +71,12 @@ void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness);
 // hardness to the triangle world row (host-side). See EngineSetup.cpp.
 void engine_anneal_feed_step(const AnnealConfig& cfg);
 
+// TS-5b triangle densify: carry the anneal shadow (raw + written) from
+// parent rows to rewritten rows, growing it to `new_n` -- keeps the feed's
+// "raw += device - written" identity across rewrites. See EngineSetup.cpp.
+void engine_anneal_shadow_carry(int64_t new_n, const int64_t* dst_rows,
+                                const int64_t* src_rows, int64_t count);
+
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
 // normals, sample pattern [s, 4]; copied now. Empty program clears it.

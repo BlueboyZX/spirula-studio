@@ -231,6 +231,12 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, anneal_warmup_fraction, 0.2f, "splats", "expert", "")           \
     X(float, anneal_stop_fraction, 1.0f, "splats", "expert", "")             \
                                                                              \
+    /* Triangle densify (TS-5b): the OpaqueStrategy port -- subdivision,     \
+       relocation, freeze, noise. Default ON; OFF = TS-5 fixed count. The    \
+       noise LR keeps Python's 5e5 scale, not the 3dgs noise_lr's. */        \
+    X(bool, triangle_densify_enable, true, "splats", "advanced", "")        \
+    X(float, triangle_densify_noise_lr, 500000.0f, "splats", "advanced", "") \
+                                                                             \
     /* ==== detail -- how many splats there are and where they go ==== */    \
     X(std::string, quality, "medium", "detail", "basic", "low|medium|high|ultra") \
     X(std::string, speed, "quality", "detail", "basic", "quality|balanced|fast|ultrafast") \

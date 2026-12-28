@@ -308,7 +308,21 @@ struct DensifyConfig {
     // (first step, splats), ascending: growth ceilings below the allocation,
     // the progressive splat budget. Empty grows to the allocation throughout.
     std::vector<std::pair<int, int64_t>> growth_caps;
+    // ---- TS-5b triangle densify (opaque.py OpaqueStrategy port) -----------
+    // triangle_enable gates the whole machinery; OFF reproduces TS-5's
+    // fixed-count behavior. The rest is resolved per-step in build_step_config.
+    bool  triangle_enable             = false;
+    bool  triangle_anneal_on          = false;  // cfg.anneal.enable mirror
+    float triangle_anneal_floor       = 0.0f;   // resolved per-step ramp value
+    int   triangle_warmup_step        = 0;      // hard-prune epoch (anneal warmup)
+    int   triangle_geometry_stop_step = 0;      // geometry freeze starts after
+    float triangle_noise_scaler       = 0.0f;   // lr * noise_lr * band, pre-freeze
 };
+
+// opaque.py's geometry_optimizer_stop_iter as a fraction of the run (29000
+// of 30000): the triangle geometry-freeze step. A constant, not a knob --
+// the announced TS-5b knob surface is enable + noise_lr only.
+inline constexpr float kTriangleGeometryStopFraction = 29000.0f / 30000.0f;
 
 // The schedule engine_densify_step grows the model on; the trainer's ETA and
 // VRAM forecasts replay it.

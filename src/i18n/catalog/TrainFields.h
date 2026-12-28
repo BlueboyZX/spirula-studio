@@ -3321,6 +3321,52 @@ SS_MSG(anneal_stop_fraction_help,
     RU("Доля запуска, при которой нарастания достигают конечных значений. 1.0 уточняет на всём горизонте."),
     TR("Rampaların son değerlerine ulaştığı eğitim oranı. 1.0 varsayılanı tüm ufuk boyunca inceltir."));
 
+SS_MSG(triangle_densify_enable,
+    EN("Triangle densification"), JA("三角形の密化"),
+    ZH_HANS("三角形致密化"), ZH_HANT("三角形緻密化"),
+    KO("삼각형 밀도화"), DE("Dreiecks-Densifizierung"),
+    FR("Densification des triangles"), ES("Densificación de triángulos"),
+    PT("Densificação de triângulos"), IT("Densificazione dei triangoli"),
+    NL("Driehoeksdensificatie"), RU("Денсификация треугольников"),
+    TR("Üçgen yoğunlaştırma"));
+SS_MSG(triangle_densify_enable_help,
+    EN("Triangle only: subdivides large triangles and relocates faint ones while the run grows the splat count. Off keeps TS-5's fixed count."),
+    JA("三角形のみ：実行中にスプラット数が増え、大きい三角形を分割し、薄いものを再配置します。オフでは TS-5 の固定数ままです。"),
+    ZH_HANS("仅三角形：随着 splat 数量增长，对大三角形进行细分并重新放置低不透明度的三角形。关闭则保持 TS-5 的固定数量。"),
+    ZH_HANT("僅三角形：隨著 splat 數量增長，對大三角形進行細分並重新放置低不透明度的三角形。關閉則保持 TS-5 的固定數量。"),
+    KO("삼각형 전용: 실행 중 스플랫 수가 증가하면 큰 삼각형을 세분화하고 옅은 것을 재배치합니다. 끄면 TS-5의 고정 수를 유지합니다."),
+    DE("Nur Dreiecke: unterteilt große Dreiecke und versetzt blassere, während der Lauf die Splat-Zahl ansteigen lässt. Aus behält die feste Zahl von TS-5."),
+    FR("Triangles uniquement : subdivise les grands triangles et repositionne les voilés pendant que la run augmente le nombre de splats. Désactivé conserve le nombre fixe de TS-5."),
+    ES("Solo triángulos: subdivide triángulos grandes y reubica los tenues mientras la ejecución aumenta el número de splats. Desactivado mantiene el conteo fijo de TS-5."),
+    PT("Só triângulos: subdivide triângulos grandes e realoca os tênues enquanto a execução aumenta o número de splats. Desligado mantém a contagem fixa do TS-5."),
+    IT("Solo triangoli: suddivide i triangoli grandi e riposiziona quelli tenui mentre l'esecuzione aumenta il numero di splat. Disattivato mantiene il conteggio fisso di TS-5."),
+    NL("Alleen driehoeken: onderverdeelt grote driehoeken en verplaatst bleke zolang het run het aantal splats laat groeien. Uit houdt het vaste aantal van TS-5."),
+    RU("Только треугольники: делит большие треугольники и перемещает бледные, пока запуск увеличивает число сплэтов. Выключено — фиксированное число TS-5."),
+    TR("Yalnızca üçgenler: çalışırken splat sayısı artarken büyük üçgenleri böler ve soluk olanları yeniden konumlandırır. Kapalı TS-5'in sabit sayısını korur."));
+
+SS_MSG(triangle_densify_noise_lr,
+    EN("Densify noise learning rate"), JA("密化ノイズの学習率"),
+    ZH_HANS("致密化噪声学习率"), ZH_HANT("緻密化噪聲學習率"),
+    KO("밀도화 노이즈 학습률"), DE("Lernrate für Densifizierungsrauschen"),
+    FR("Taux d'apprentissage du bruit de densification"), ES("Tasa de aprendizaje del ruido de densificación"),
+    PT("Taxa de aprendizado do ruído de densificação"), IT("Learning rate del rumore di densificazione"),
+    NL("Leertempo voor densificatieruis"), RU("Скорость обучения шума денсификации"),
+    TR("Yoğunlaştırma gürültüsü öğrenme oranı"));
+SS_MSG(triangle_densify_noise_lr_help,
+    EN("Scale of the per-step MCMC position noise on faint triangles. The default 500000 matches the Python-era strategy's normalization."),
+    JA("薄い三角形に加え每ステップの MCMC 位置ノイズの規模。既定 500000 は旧戦略の正規化と同じです。"),
+    ZH_HANS("对微弱三角形施加的每步 MCMC 位置噪声的规模。默认 500000 与早期策略的归一化一致。"),
+    ZH_HANT("對微弱三角形施加的每步 MCMC 位置噪聲的規模。預設 500000 與早期策略的歸一化一致。"),
+    KO("옅은 삼각형에 가하는 스텝별 MCMC 위치 노이즈의 규모. 기본값 500000은 이전 전략의 정규화와 같습니다."),
+    DE("Skala des MCMC-Lagerauschens pro Schritt auf blassen Dreiecken. Der Standard 500000 entspricht der Normalisierung der früheren Strategie."),
+    FR("Ample du bruit de position MCMC par pas sur les triangles voilés. La valeur 500000 correspond à la normalisation de la stratégie d'origine."),
+    ES("Escala del ruido de posición MCMC por paso sobre triángulos tenues. El 500000 predeterminado coincide con la normalización de la estrategia anterior."),
+    PT("Escala do ruído de posição MCMC por passo em triângulos tênues. O 500000 padrão corresponde à normalização da estratégia anterior."),
+    IT("Scala del rumore di posizione MCMC per passo sui triangoli tenui. Il 500000 predefinito corrisponde alla normalizzazione della strategia precedente."),
+    NL("Schaal van de MCMC-positieruis per stap op bleke driehoeken. De standaard 500000 komt overeen met de normalisatie van de oude strategie."),
+    RU("Масштаб пошагового MCMC-шума позиции на бледных треугольниках. 500000 соответствует нормализации прежней стратегии."),
+    TR("Soluk üçgenler üzerinde adım başına MCMC konum gürültüsünün ölçeği. 500000 varsayılanı eski stratejinin normalizasyonuyla aynı."));
+
 
 // ===========================================================================
 // Detail & Splat Count

@@ -99,9 +99,15 @@ void engine_anneal_feed_step(const AnnealConfig& cfg) {
     std::vector<float2> h((size_t)N);
     backend::memcpy_sync(h.data(), w.hardness.data_ptr(),
                          (size_t)N * sizeof(float2), backend::MemcpyKind::DeviceToHost);
-    if (s_anneal_raw.size() != (size_t)N) {
-        s_anneal_raw.assign((size_t)N, 0.0f);
-        s_anneal_written.assign((size_t)N, 0.0f);
+    // Resize-preserving (TS-5b): densify grows N between feeds; new rows
+    // start 0/0, so the feed reads their carried device value as the raw
+    // delta -- the identity engine_anneal_shadow_carry is built for.
+    if (s_anneal_raw.size() < (size_t)N) {
+        s_anneal_raw.resize((size_t)N, 0.0f);
+        s_anneal_written.resize((size_t)N, 0.0f);
+    } else if (s_anneal_raw.size() > (size_t)N) {
+        s_anneal_raw.resize((size_t)N);
+        s_anneal_written.resize((size_t)N);
     }
     const float f = cfg.opacity_floor;
     for (int64_t i = 0; i < N; ++i) {
@@ -116,6 +122,25 @@ void engine_anneal_feed_step(const AnnealConfig& cfg) {
     }
     backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
                          (size_t)N * sizeof(float2), backend::MemcpyKind::HostToDevice);
+}
+
+
+// TS-5b shadow handoff: rewritten rows (corner children, new tail) take the
+// geometry's parent's raw/written state, so the feed's "raw += device -
+// written" identity survives the rewrite. Grows the shadow to `new_n`.
+void engine_anneal_shadow_carry(int64_t new_n, const int64_t* dst_rows,
+                                const int64_t* src_rows, int64_t count) {
+    if (new_n > (int64_t)s_anneal_raw.size()) {
+        s_anneal_raw.resize((size_t)new_n, 0.0f);
+        s_anneal_written.resize((size_t)new_n, 0.0f);
+    }
+    for (int64_t i = 0; i < count; ++i) {
+        const int64_t d = dst_rows[i], s = src_rows[i];
+        if (d < 0 || d >= (int64_t)s_anneal_raw.size()) continue;
+        if (s < 0 || s >= (int64_t)s_anneal_raw.size()) continue;
+        s_anneal_raw[(size_t)d] = s_anneal_raw[(size_t)s];
+        s_anneal_written[(size_t)d] = s_anneal_written[(size_t)s];
+    }
 }
 
 
