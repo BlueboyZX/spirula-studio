@@ -205,6 +205,9 @@ bool follow_scan_bags(const LidarJob& job, RunProgress& prog, const std::atomic<
         std::string unread;
         if (reused && pass) app::read_track_live(pass->file, {}, pass->live, unread);
 #else
+        // SfM is Vulkan-only, so a CUDA build reaches this branch with the
+        // follow machinery (and its locals) compiled out.
+        (void)prog; (void)cancel; (void)tracks; (void)order; (void)b;
         error = ldmsg::slam_not_built.get();
         return false;
 #endif
