@@ -675,12 +675,12 @@ void GuiApp::draw_basic_options() {
     {
         // Primitive names are the config's own values, written into
         // config.json and accepted by `--primitive`; they are not translated.
-        static const char* prims[] = {"3dgs", "mip", "3dgut", "2dgs"};
+        static const char* prims[] = {"3dgs", "mip", "3dgut", "2dgs", "triangle"};
         int pi = 0;
-        for (int k = 0; k < 4; k++)
+        for (int k = 0; k < 5; k++)
             if (_cfg.primitive == prims[k]) pi = k;
         ImGui::SetNextItemWidth(w);
-        if (ui::ComboRaw(ui::detail::label(msg::opt_primitive), &pi, prims, 4)) {
+        if (ui::ComboRaw(ui::detail::label(msg::opt_primitive), &pi, prims, 5)) {
             _cfg.primitive = prims[pi];
             _cfg_ui.touched.insert("primitive");
         }

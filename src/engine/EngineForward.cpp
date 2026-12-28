@@ -294,6 +294,10 @@ void forward_3dgs(
         DeviceTensorFloat2D(engine().world.opacities),     // [N, 1]
         DeviceTensorFloat2D(engine().world.features_dc),   // [N, 3]
         DeviceTensorFloat2D(engine().world.features_sh),   // [N, K * 3]
+        // Triangle-only attributes (empty for every other primitive); the
+        // triangle projection consumes them when it lands.
+        DeviceTensorFloat2D(engine().world.hardness),      // [N, 2]
+        DeviceTensorFloat2D(engine().world.ch_coeffs),    // [N, 2 * 3]
     };
     engine().fwd.splats_w = in_splats;
 
@@ -390,6 +394,10 @@ void forward_3dgs(
                 sh_value_packed_opt, sh_value_bounds_opt, num_sh_buffer, sh_value_bits, sh_bounds_stride);
             cam_ids = a; gauss_ids = b; aabb_vec = c; depths_vec = d;
             engine().fwd.splats_s = e;
+        } else if (primitive == "triangle") {
+            // Registered tag, no rasterizer yet: fail here rather than let the
+            // eval3d branch below run 3DGUT's projection on triangle attributes.
+            throw std::runtime_error("engine_forward: primitive \"triangle\" has no rasterizer yet");
         } else if (engine_primitive_eval3d(primitive)) {
             auto fn = primitive == "2dgs" ? projection_2dgs_packed_forward
                                           : projection_3dgut_packed_forward;
@@ -447,6 +455,10 @@ void forward_3dgs(
                 sh_value_packed_opt, sh_value_bounds_opt, num_sh_buffer, sh_value_bits, sh_bounds_stride);
             aabb_2d = a; depths_2d = b;
             engine().fwd.splats_s = c;
+        } else if (primitive == "triangle") {
+            // Registered tag, no rasterizer yet: fail here rather than let the
+            // eval3d branch below run 3DGUT's projection on triangle attributes.
+            throw std::runtime_error("engine_forward: primitive \"triangle\" has no rasterizer yet");
         } else if (engine_primitive_eval3d(primitive)) {
             auto fn = primitive == "2dgs" ? projection_2dgs_forward
                                           : projection_3dgut_forward;

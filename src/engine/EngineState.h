@@ -22,7 +22,7 @@
 
 // Explicit primitive -> rendered channel set. The only place the engine encodes
 // what each primitive renders; update here when adding a primitive. 3DGUT
-// renders a normal only when asked; 2DGS always does.
+// renders a normal only when asked; 2DGS and triangle always do.
 inline RenderOutputType engine_primitive_pixel_type(const std::string& primitive,
                                                     bool want_normal = false) {
     if (primitive == "3dgs" || primitive == "mip")
@@ -30,6 +30,9 @@ inline RenderOutputType engine_primitive_pixel_type(const std::string& primitive
     if (primitive == "3dgut")
         return want_normal ? RenderOutputType::RGB_DN : RenderOutputType::RGB_D;
     if (primitive == "2dgs")
+        return RenderOutputType::RGB_DN;
+    // Triangle carries a plane normal like 2DGS; opacity lives in hardness.x.
+    if (primitive == "triangle")
         return RenderOutputType::RGB_DN;
     throw std::runtime_error("engine_primitive_pixel_type: unknown primitive: " + primitive);
 }
@@ -44,10 +47,11 @@ inline bool engine_loss_reads_render_normal(
            (has_gt_normal && w[(int)LossWeightIndex::NormalSup] != 0.0f);
 }
 
-// 3DGUT and 2DGS rasterize per-pixel rays, write world-geometry gradients from
-// the rasterizer, and share 3DGUT's projection backward and fused optimizer.
+// 3DGUT, 2DGS and triangle rasterize per-pixel rays and write world-geometry
+// gradients from the rasterizer. 3DGUT and 2DGS share 3DGUT's projection
+// backward and fused optimizer; triangle brings its own.
 inline bool engine_primitive_eval3d(const std::string& primitive) {
-    return primitive == "3dgut" || primitive == "2dgs";
+    return primitive == "3dgut" || primitive == "2dgs" || primitive == "triangle";
 }
 
 // Pick the distortion channel set from the per-channel weights, restricted to
@@ -110,6 +114,12 @@ struct WorldSplats {
     DeviceVector<float>    opacities;
     DeviceVector<float3>   features_dc;
     DeviceTensor2D<float3> features_sh;   // [max_N, num_sh] when sh_value_bits == 32
+
+    // Triangle-only world attributes, empty for every other primitive:
+    // hardness (.x base opacity, .y edge-hardness exponent) and the two
+    // per-vertex color offsets ch_coeffs.
+    DeviceVector<float2>   hardness;
+    DeviceTensor2D<float3> ch_coeffs;     // [max_N, 2]
 
     // Packed value quantization (sh_value_bits in {8, 16}). Two layouts mirror
     // the optim-state quant pattern (see SplatOptim::sh_quant_state*):
@@ -237,6 +247,8 @@ struct SplatGrad {
     DeviceVector<float>    opacities;
     DeviceVector<float3>   features_dc;
     DeviceTensor2D<float3> features_sh;
+    DeviceVector<float2>   hardness;       // triangle-only
+    DeviceTensor2D<float3> ch_coeffs;      // triangle-only [N, 2]
 
     // Block-wise quantized accumulators (populated only when quantize_grad).
     bool quantize_grad = false;
@@ -276,6 +288,8 @@ struct SplatOptim {
     DeviceVector<float>    g1_opacities,     g2_opacities;
     DeviceVector<float3>   g1_features_dc,   g2_features_dc;
     DeviceTensor2D<float3> g1_features_sh,   g2_features_sh;       // when sh_optim_bits == 32
+    DeviceVector<float2>   g1_hardness,      g2_hardness;          // triangle-only
+    DeviceTensor2D<float3> g1_ch_coeffs,     g2_ch_coeffs;         // triangle-only [N, 2]
     QuantizedAdamState<8, 256> sh_quant_state;                     // when sh_optim_bits in {4, 8}
     // FPBO uses a different per-bound granularity (one float4 per 256 splats,
     // covering all 3*K cells per splat), so the kernel cannot reuse
