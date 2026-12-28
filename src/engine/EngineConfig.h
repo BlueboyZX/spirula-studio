@@ -450,11 +450,21 @@ struct PcaRegConfig {
     bool      timed = false;
 };
 
+// TS-5c annealing: the per-step triangle opacity floor and edge hardness the
+// schedule resolves to (the ramps live in TrainerCore, opaque.py's math).
+// The engine feeds them into the world row after each optimizer step.
+struct AnnealConfig {
+    bool  enable = false;
+    float opacity_floor = 0.0f;   // this step's floor: 1 - (1 - final)^a
+    float hardness = 0.0f;        // this step's ramped edge hardness
+};
+
 // Bundle passed to engine_train_step covering all per-step config groups.
 struct EngineStepConfig {
     LossConfig           loss;
     OptimConfig          optim;
     DensifyConfig        densify;
+    AnnealConfig         anneal;
     PcaRegConfig         pca_reg;
     BilagridStepConfig   bilagrid;
     PpispStepConfig      ppisp;

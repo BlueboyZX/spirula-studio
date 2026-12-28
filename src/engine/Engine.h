@@ -67,6 +67,10 @@ void set_data_3dgs(
 // the base opacity the shader reads directly. See EngineSetup.cpp.
 void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness);
 
+// TS-5c annealing: apply this step's resolved opacity floor and edge
+// hardness to the triangle world row (host-side). See EngineSetup.cpp.
+void engine_anneal_feed_step(const AnnealConfig& cfg);
+
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
 // normals, sample pattern [s, 4]; copied now. Empty program clears it.

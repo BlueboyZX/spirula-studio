@@ -8,6 +8,12 @@
 #include <stdexcept>
 #include <vector>
 
+// TS-5c anneal shadow: the raw learned opacity column and the mapped value
+// last written back. Seeding resets them; a resume re-initializes raw from
+// the stored row on the first feed after the checkpoint load.
+static std::vector<float> s_anneal_raw;
+static std::vector<float> s_anneal_written;
+
 
 void set_data_3dgs(
     int64_t num_splats,
@@ -77,6 +83,39 @@ void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness) {
     backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
                          (size_t)N * sizeof(float2), backend::MemcpyKind::HostToDevice);
     w.ch_coeffs.zero();
+    s_anneal_raw.clear();
+    s_anneal_written.clear();
+}
+
+
+// TS-5c annealing feed: map the world row's opacity column through this
+// step's floor (the raw learned value tracked host-side so the map does not
+// compound) and own the edge-hardness column (opaque.py, model.py:994-1003).
+void engine_anneal_feed_step(const AnnealConfig& cfg) {
+    auto& w = engine().world;
+    if (w.hardness.data_ptr() == nullptr) return;
+    const int64_t N = engine_get_cur_num_splats();
+    if (N <= 0) return;
+    std::vector<float2> h((size_t)N);
+    backend::memcpy_sync(h.data(), w.hardness.data_ptr(),
+                         (size_t)N * sizeof(float2), backend::MemcpyKind::DeviceToHost);
+    if (s_anneal_raw.size() != (size_t)N) {
+        s_anneal_raw.assign((size_t)N, 0.0f);
+        s_anneal_written.assign((size_t)N, 0.0f);
+    }
+    const float f = cfg.opacity_floor;
+    for (int64_t i = 0; i < N; ++i) {
+        float2& r = h[(size_t)i];
+        // raw += Adam's update since the last write-back (the device held
+        // exactly what we wrote), then re-map: floor + (1 - floor) * raw.
+        s_anneal_raw[(size_t)i] += r.x - s_anneal_written[(size_t)i];
+        const float mapped = f + (1.0f - f) * s_anneal_raw[(size_t)i];
+        r.x = mapped;
+        s_anneal_written[(size_t)i] = mapped;
+        r.y = cfg.hardness;   // the schedule owns the edge-hardness column
+    }
+    backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
+                         (size_t)N * sizeof(float2), backend::MemcpyKind::HostToDevice);
 }
 
 

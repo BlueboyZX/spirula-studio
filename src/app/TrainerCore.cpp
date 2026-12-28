@@ -982,6 +982,22 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     }
     cfg.background.seed = (uint32_t)(step & 0x7FFFFFFF);
 
+    // ---- anneal (TS-5c) ---------------------------------------------------
+    // opaque.py's ramps: a = (step - warmup) / (stop - warmup) clamped;
+    // floor = 1 - (1 - final)^a. Fractions of the run, so --speed follows.
+    cfg.anneal.enable = c.anneal_enable && c.primitive == "triangle";
+    if (cfg.anneal.enable) {
+        const float horizon = (float)std::max(c.num_iterations, 1);
+        const float warmup  = c.anneal_warmup_fraction * horizon;
+        const float stop    = c.anneal_stop_fraction * horizon;
+        const float a = std::clamp(((float)step - warmup) /
+                                       std::max(stop - warmup, 1.0f), 0.0f, 1.0f);
+        cfg.anneal.opacity_floor = 1.0f - std::pow(
+            std::clamp(1.0f - c.anneal_final_opacity_floor, 0.0f, 1.0f), a);
+        cfg.anneal.hardness = 1.0f - std::pow(
+            std::clamp(1.0f - c.anneal_final_hardness, 0.0f, 1.0f), a);
+    }
+
     return cfg;
 }
 
