@@ -1,13 +1,13 @@
 // Opaque triangle splatting device math (TS-3 forward port + TS-4 backward
-// wrappers). The bodies are verbatim ports of the Python-era
-// primitive_opaque_triangle_eval3d.slang / projection_utils.slang
-// (origin/dev-mid2026): vertex derivation, ray-triangle intersection, the
-// barycentric coverage alpha, the barycentric colour mix and the VJP
-// wrappers. The vertex derivation stays inside the differentiable chain so
-// bwd_diff reaches mean/quat/scale (docs/notes/triangle-splatting.md); that
-// is the answer to the TS+ allegation that interior barycentric position
-// gradients are discarded. Include under the caller's CudaDeviceExport
-// dance; pragma-once safe when already parsed.
+// wrappers). Verbatim ports of the Python-era primitive_opaque_triangle_
+// eval3d.slang / projection_utils.slang (origin/dev-mid2026). Vertex
+// derivation stays inside the differentiable chain so bwd_diff reaches
+// mean/quat/scale (docs/notes/triangle-splatting.md) -- the answer to the
+// TS+ allegation. Entry points carry [CudaDeviceExport]: slangc -target
+// cuda only emits exported functions, so build.bash's standalone
+// registration yields generated/primitive_opaque_triangle.cuh; the
+// attribute is a spirv no-op (ForceInline where callers define it), so
+// Vulkan behaviour is unchanged. Pragma-once safe when already parsed.
 #pragma once
 #ifndef _PRIMITIVE_OPAQUE_TRIANGLE_SLANG_INC
 #define _PRIMITIVE_OPAQUE_TRIANGLE_SLANG_INC
@@ -25,6 +25,7 @@ static const float kTriFarPlane = 1e30f;
 // keeps the triangle in the x-y plane while scale.z stays trainable.
 [ForceInline]
 [Differentiable]
+[CudaDeviceExport]
 void map_opaque_triangle(
     float3 mean, float4 quat, float3 scale,
     out float3 vert0, out float3 vert1, out float3 vert2
@@ -43,6 +44,7 @@ void map_opaque_triangle(
 // the distance along ray_d. The comparison set is inclusive, as upstream.
 [ForceInline]
 [Differentiable]
+[CudaDeviceExport]
 bool ray_triangle_intersection_uvt(
     float3 ray_o, float3 ray_d,
     float3 verts[3],
@@ -65,6 +67,7 @@ bool ray_triangle_intersection_uvt(
 // hardness.x opacity and capped at 0.995 like every opaque primitive.
 [ForceInline]
 [Differentiable]
+[CudaDeviceExport]
 float evaluate_alpha_opaque_triangle(
     float3 verts[3], float2 hardness,
     float3 ray_o, float3 ray_d
@@ -84,6 +87,7 @@ float evaluate_alpha_opaque_triangle(
 // threshold, so the hit exists. depth is the intersection distance t.
 [ForceInline]
 [Differentiable]
+[CudaDeviceExport]
 void evaluate_color_opaque_triangle(
     float3 verts[3], float3 rgbs[3],
     float3 ray_o, float3 ray_d,
@@ -101,6 +105,7 @@ void evaluate_color_opaque_triangle(
 
 // dL/d(mean, quat, scale) from dL/d(verts): the vertex derivation inverted.
 [ForceInline]
+[CudaDeviceExport]
 void map_opaque_triangle_vjp(
     float3 mean, float4 quat, float3 scale,
     float3 v_vert0, float3 v_vert1, float3 v_vert2,
@@ -121,6 +126,7 @@ void map_opaque_triangle_vjp(
 // differentiates the max(base +/- ch, 0) clamp itself (mask "base +/- ch >= 0").
 [ForceInline]
 [Differentiable]
+[CudaDeviceExport]
 void evaluate_opaque_triangle_frag(
     float3 verts[3], float3 base, float3 ch0, float3 ch1,
     float2 hardness, float3 ray_o, float3 ray_d,
@@ -152,6 +158,7 @@ void evaluate_opaque_triangle_frag(
 // normal). Outputs: vertex/base/ch/hardness/ray gradients -- base to the
 // SCRT row, ch+hardness to the world row, ray to the viewmat epilogue.
 [ForceInline]
+[CudaDeviceExport]
 void evaluate_opaque_triangle_frag_vjp(
     float3 verts[3], float3 base, float3 ch0, float3 ch1,
     float2 hardness, float3 ray_o, float3 ray_d,
