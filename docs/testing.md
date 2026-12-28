@@ -102,6 +102,12 @@ Inputs are deterministic, and comparison is tolerance-based — fast-math
 exp/sqrt chains legitimately differ across compilers, and borderline-cull
 flips change whole rows, so a small allowance for those is built in.
 
+`triangle_cross_parity` holds the triangle primitive's forward across
+backends on the same standard: projection depths and quantized AABBs, plus
+the raster RGB / depth / transmittance / normal, on `triangle_parity`'s
+deterministic scene — its dump/compare tolerance and 1% edge-flip allowance
+match `triangle_parity`.
+
 Two tests carry a **relative-RMS gate** alongside the per-element one, for the
 same reason: they contain discrete per-pixel or per-splat decisions that flip
 wherever an architecture's rounding differs from the reference's, so a handful
