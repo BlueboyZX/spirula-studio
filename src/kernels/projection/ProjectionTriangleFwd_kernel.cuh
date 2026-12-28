@@ -132,7 +132,7 @@ __global__ void projection_triangle_fwd_kernel(
     const float3 dc = {features_dc[r3], features_dc[r3 + 1],
                        features_dc[r3 + 2]};
 
-    float4 aabb = float4(0.0f);
+    float4 aabb = make_float4(0.0f, 0.0f, 0.0f, 0.0f);
     float depth = 0.0f;
     bool ok = false;
     {
@@ -150,8 +150,8 @@ __global__ void projection_triangle_fwd_kernel(
             const float3 v1c = triangle_pos_w2c(R, t, v1);
             const float3 v2c = triangle_pos_w2c(R, t, v2);
             const float3 cull_z = camera_model == CameraModelType::FISHEYE
-                ? float3(length(v0c), length(v1c), length(v2c))
-                : float3(v0c.z, v1c.z, v2c.z);
+                ? make_float3(length(v0c), length(v1c), length(v2c))
+                : make_float3(v0c.z, v1c.z, v2c.z);
             const bool z_ok =
                 cull_z.x >= kTriNearPlane && cull_z.x <= kTriFarPlane &&
                 cull_z.y >= kTriNearPlane && cull_z.y <= kTriFarPlane &&
@@ -198,7 +198,7 @@ __global__ void projection_triangle_fwd_kernel(
                          ((xmin <= 0.0f && xmax >= (float)width) ||
                           (ymin <= 0.0f && ymax >= (float)width))));
                     if (in_image) {
-                        aabb = float4(xmin, ymin, xmax, ymax);
+                        aabb = make_float4(xmin, ymin, xmax, ymax);
                         depth = triangle_sorting_depth(
                             camera_model, (v0c + v1c + v2c) / 3.0f);
                         ok = true;
@@ -210,7 +210,7 @@ __global__ void projection_triangle_fwd_kernel(
 
     // SH -> base rgb (the rasterizer lerps per-vertex ch offsets onto this).
     // Same evaluation path as the Gaussian projection forward (view_color).
-    float3 rgb = float3(0.0f);
+    float3 rgb = make_float3(0.0f, 0.0f, 0.0f);
     if (ok) {
         const ShQuantAddr sha = sh_quant_addr(num_sh_buffer, sh_bounds_stride);
         if constexpr (VALUE_BITS == 8)
@@ -243,7 +243,7 @@ __global__ void projection_triangle_fwd_kernel(
         out_aabb[idx] = aabb16_encode(aabb, width, height);
         out_depths[idx] = depth;
     } else {
-        out_aabb[idx] = uint2(0u, 0u);
+        out_aabb[idx] = make_uint2(0u, 0u);
         out_depths[idx] = 0.0f;
     }
 }
