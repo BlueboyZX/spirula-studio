@@ -509,8 +509,10 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         }
 
         // ---- relocate: subdivision into the dead slots ----------------------
+        int64_t n_reloc = 0;
         if (n_dead > 0 && n_alive > 0) {
             const int64_t ns = (n_dead + 2) / 3;
+            n_reloc = ns;
             std::vector<float> probs_alive((size_t)n_alive, 0.0f);
             for (int64_t k = 0; k < n_alive; ++k)
                 probs_alive[(size_t)k] = probs[(size_t)alive[(size_t)k]];
@@ -701,6 +703,14 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         if (!carry_dst.empty())
             engine_anneal_shadow_carry(n_new, carry_dst.data(), carry_src.data(),
                                        (int64_t)carry_dst.size());
+
+        // Round log mirrors the native [densify] line; the count-trajectory
+        // receipt parses it.
+        std::fprintf(stderr,
+                     "[densify] step=%d triangle n=%lld dead=%lld relocated=%lld "
+                     "added=%lld floor=%.3f\n",
+                     step, (long long)(cur + num_added), (long long)n_dead,
+                     (long long)n_reloc, (long long)num_added, (double)f);
     }
 
     // ---- per-step MCMC noise (opaque.py :242-251) ---------------------------
