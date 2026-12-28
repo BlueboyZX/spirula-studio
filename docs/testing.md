@@ -354,6 +354,7 @@ as GPU image caching. It runs without a GPU on either backend.
 | the triangle primitive — projection, rasterization, forward or backward | `triangle_parity` + `triangle_grad_test` on Vulkan; `triangle_cross_parity` dump/compare across backends |
 | triangle PLY export, merge, or checkpoint capture | `triangle_ply_test` |
 | the triangle soup-to-mesh adapter (`src/mesh/TriangleSoup.h`) | `triangle_soup_test`, then `spirula mesh <checkpoint>` on a triangle-tagged run |
+| the triangle annealing schedule (`anneal_enable`) | an ON-vs-OFF bicycle pair: OFF reproduces the recorded baseline within run-to-run variance; saturation histograms and soup-mesh counts for both |
 | the primitive config choices or the GUI primitive lists | `train_config_test`; the five-entry lists and `spirula train --help` |
 | anything | one short training run per backend on a public scene |
 

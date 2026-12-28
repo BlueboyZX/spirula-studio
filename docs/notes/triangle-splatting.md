@@ -9,10 +9,13 @@ must occupy in the native tree, and plan the port subsystem by subsystem. They
 are the design authority for the triangle-port work; the port completes the
 maintainer's own migration rather than introducing a foreign primitive.
 
-Status: **design only — nothing here is implemented in the native tree yet.**
-Native primitives are `3dgs` / `mip` / `3dgut` / `2dgs`
-(`src/engine/EngineState.h:26-51`); there is no triangle primitive anywhere in
-`src/` or `viewer/` today.
+Status: **partially implemented.** The triangle primitive trains end-to-end
+natively (Vulkan; CUDA forward), exports a triangle-tagged splat PLY and feeds
+`spirula mesh` through TriangleSoup, and the OpaqueStrategy annealing schedule
+is implemented as the opt-in `anneal_enable` setting (TS-5c). The
+densification/strategy port (relocation, triangle subdivision, geometry
+freeze, second-order optimizer) remains **design only** — see the port plan
+below.
 
 ## Citation convention
 
@@ -368,8 +371,10 @@ receipts part of the PR, not a post-hoc surprise.
 `OpaqueStrategy` (`opaque.py`) maps onto the native densify/optim path as
 follows — some mechanisms already exist natively, some are new:
 
-- **Opacity-floor + hardness schedules** → native per-step schedules feeding
-  the world row (new; no `3dgs`/`2dgs` analogue ramps opacity to ~1).
+- **Opacity-floor + hardness schedules** — implemented as the opt-in
+  `anneal_enable` setting (TS-5c): the per-step ramps resolve in
+  `build_step_config` and feed the world row after the optimizer; no
+  `3dgs`/`2dgs` analogue ramps opacity to ~1.
 - **MCMC relocation, prob = opacity × radius** → native relocate
   (`Relocation.cu`); the probability and the mask unions (oversize, low
   opacity, hard prune, floater, quantile) are new policy.
