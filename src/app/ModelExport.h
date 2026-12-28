@@ -17,7 +17,7 @@ struct ExportSource {
     std::string file;     // the splat file a run, checkpoint or TAR resolves to
     std::string run_dir;
     spirula::SplatFileInfo info;
-    std::string primitive;   // "", "mip", "2dgs" or "3dgut"
+    std::string primitive;   // "", "mip", "2dgs", "3dgut" or "triangle"
     bool linear = false;     // the splats hold linear light
     std::string color;       // a colour no format but PLY stores, described; else ""
     bool has_skybox = false;

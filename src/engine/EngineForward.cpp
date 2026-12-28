@@ -243,7 +243,7 @@ int64_t engine_bin_finer_isects() {
 }
 
 void forward_3dgs(
-    std::string primitive,   // "3dgs", "mip", "3dgut", "2dgs"
+    std::string primitive,   // "3dgs", "mip", "3dgut", "2dgs" or "triangle"
     int sh_degree,
     bool packed,
     bool output_median,      // also emit per-pixel median depth
