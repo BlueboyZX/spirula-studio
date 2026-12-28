@@ -5,6 +5,7 @@
 #include "engine/EngineCommon.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
+#include "engine/TriangleKernels.h"
 
 #include "core/Env.h"
 
@@ -395,9 +396,12 @@ void forward_3dgs(
             cam_ids = a; gauss_ids = b; aabb_vec = c; depths_vec = d;
             engine().fwd.splats_s = e;
         } else if (primitive == "triangle") {
-            // Registered tag, no rasterizer yet: fail here rather than let the
-            // eval3d branch below run 3DGUT's projection on triangle attributes.
-            throw std::runtime_error("engine_forward: primitive \"triangle\" has no rasterizer yet");
+            // Packed triangle projection is not implemented (the mask + scan
+            // compaction axis is a later card): fail here rather than route
+            // triangle to 3DGUT's packed projection.
+            throw std::runtime_error(
+                "engine_forward: primitive \"triangle\" has no packed "
+                "projection yet (non-packed only)");
         } else if (engine_primitive_eval3d(primitive)) {
             auto fn = primitive == "2dgs" ? projection_2dgs_packed_forward
                                           : projection_3dgut_packed_forward;
@@ -456,9 +460,32 @@ void forward_3dgs(
             aabb_2d = a; depths_2d = b;
             engine().fwd.splats_s = c;
         } else if (primitive == "triangle") {
-            // Registered tag, no rasterizer yet: fail here rather than let the
-            // eval3d branch below run 3DGUT's projection on triangle attributes.
-            throw std::runtime_error("engine_forward: primitive \"triangle\" has no rasterizer yet");
+            // TS-3 triangle routing (docs/notes/triangle-splatting.md): the
+            // Vulkan launcher reads hardness [6] + ch_coeffs [7]; TS-1 gating
+            // rejects models the ray-triangle test is not lens-exact for.
+#ifdef SS_BACKEND_VULKAN
+            if (engine().camera.model != CameraModelType::PINHOLE &&
+                engine().camera.model != CameraModelType::FISHEYE)
+                throw std::runtime_error(
+                    "engine_forward: triangle supports PINHOLE/FISHEYE "
+                    "camera models, got " + engine().camera.model_str);
+            if (!in_splats[6].data_ptr() || !in_splats[7].data_ptr())
+                throw std::runtime_error(
+                    "engine_forward: triangle world attributes (hardness, "
+                    "ch_coeffs) are not allocated yet");
+            auto [a, b, c] = projection_triangle_forward(
+                engine().cur_num_splats, color, in_splats,
+                engine().camera.viewmats, engine().camera.intrins,
+                (uint32_t)engine().camera.width, (uint32_t)engine().camera.height,
+                engine().camera.model_str,
+                engine().camera.distortion_str, engine().camera.dist_coeffs,
+                sh_value_packed_opt, sh_value_bounds_opt, num_sh_buffer, sh_value_bits, sh_bounds_stride);
+            aabb_2d = a; depths_2d = b;
+            engine().fwd.splats_s = c;
+#else
+            throw std::runtime_error(
+                "engine_forward: primitive \"triangle\" is Vulkan-only for now");
+#endif
         } else if (engine_primitive_eval3d(primitive)) {
             auto fn = primitive == "2dgs" ? projection_2dgs_forward
                                           : projection_3dgut_forward;
@@ -494,7 +521,12 @@ void forward_3dgs(
     ProjEllipseView ellipse = proj_ellipse_view(
         engine().fwd.splats_s[0].data_ptr(), engine_primitive_eval3d(primitive));
     FootprintView footprint;
-    if (engine_primitive_eval3d(primitive))
+    if (primitive == "triangle") {
+        // AABB-only binning: the SCRT row is not an ellipse layout and the
+        // triangle has no footprint slab; aabb16 encodes outward, so the bin
+        // stays conservative under distortion (TS-1).
+        ellipse = ProjEllipseView{};
+    } else if (engine_primitive_eval3d(primitive))
         footprint = footprint_view(
             in_splats, packed ? engine().fwd.gaussian_ids.data_ptr() : nullptr,
             engine().camera.viewmats, engine().camera.dist_coeffs,
@@ -512,6 +544,11 @@ void forward_3dgs(
     auto& bin = bin_choice();
     engine().fwd.macro_log2 = engine_bin_macro_log2();
     if (has_tile_mask) {
+        // The active-radius accumulator reads Gaussian world rows + radii;
+        // triangle binning is AABB-only (TS-3).
+        if (primitive == "triangle")
+            throw std::runtime_error(
+                "engine_forward: triangle does not support the tile mask yet");
         DeviceVector<int32_t>* gauss_ids_ptr =
             (packed && engine().fwd.gaussian_ids.data_ptr() != nullptr)
                 ? &engine().fwd.gaussian_ids : nullptr;
@@ -596,6 +633,11 @@ void forward_3dgs(
     DeviceTensor3D<float> render_median;
 
     if (stochastic) {
+        // The stochastic rasterizer is Gaussian-only (kind 0/1/2); triangle
+        // compositing is deterministic depth-ordered (TS-3).
+        if (primitive == "triangle")
+            throw std::runtime_error(
+                "engine_forward: triangle does not support stochastic mode yet");
         const int kind = !engine_primitive_eval3d(primitive) ? 0 : primitive == "2dgs" ? 2 : 1;
         auto [r, rTs] = rasterize_stochastic_fwd(
             kind, output_normal, output_depth, engine().cur_num_splats,
@@ -625,9 +667,19 @@ void forward_3dgs(
             dist_type, output_median, output_depth, score, engine().fwd.kernel_cut, wrap_x);
         renders = r; render_Ts = rTs; last_ids = lids; render_median = med; distortions = dist;
     } else if (engine_primitive_eval3d(primitive)) {
+#ifdef SS_BACKEND_VULKAN
+        // Triangle routing (TS-3): the CUDA launchers are the parity card's;
+        // the guard keeps the CUDA build link-clean (the projection above
+        // already throws for triangle there).
+        auto fn = primitive == "triangle" ? rasterize_to_pixels_triangle_fwd
+                  : primitive == "2dgs"   ? rasterize_to_pixels_2dgs_fwd
+                  : output_normal         ? rasterize_to_pixels_3dgut_normal_fwd
+                                          : rasterize_to_pixels_3dgut_fwd;
+#else
         auto fn = primitive == "2dgs" ? rasterize_to_pixels_2dgs_fwd
                   : output_normal     ? rasterize_to_pixels_3dgut_normal_fwd
                                       : rasterize_to_pixels_3dgut_fwd;
+#endif
         auto [r, rTs, lids, dist, med] = fn(
             engine().cur_num_splats,
             in_splats, engine().fwd.splats_s, engine().fwd.gaussian_ids,

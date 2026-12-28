@@ -240,6 +240,11 @@ static void _engine_raster_proj_backward(
             engine().fwd.accum_mode = DensifyAccumMode::None;
         }
     } else if (engine_primitive_eval3d(engine().primitive)) {
+        // TS-3: triangle raster backward is TS-4's; riding 3DGUT's here would
+        // silently corrupt gradients (the TS-2 handoff's obligation).
+        if (engine().primitive == "triangle")
+            throw std::runtime_error(
+                "engine_loss_step: triangle raster backward lands with TS-4");
         const bool rendered_normal = std::get<2>(engine().fwd.renders).data_ptr() != nullptr;
         auto bwd = engine().primitive == "2dgs" ? rasterize_to_pixels_2dgs_bwd
                    : rendered_normal            ? rasterize_to_pixels_3dgut_normal_bwd
@@ -360,6 +365,9 @@ static void _engine_raster_proj_backward(
             };
             if (engine().primitive == "3dgs")       call_qg(projection_3dgs_backward_quantgrad);
             else if (engine().primitive == "mip")   call_qg(projection_mip_backward_quantgrad);
+            else if (engine().primitive == "triangle")
+                throw std::runtime_error(
+                    "grad-quant projection backward: triangle lands with TS-4");
             else if (engine_primitive_eval3d(engine().primitive)) call_qg(projection_3dgut_backward_quantgrad);
             else throw std::runtime_error("grad-quant projection backward: unknown primitive: " + engine().primitive);
         } else if (engine().primitive == "3dgs") {
@@ -382,6 +390,11 @@ static void _engine_raster_proj_backward(
                 engine().fwd.camera_ids, engine().fwd.gaussian_ids,
                 engine().fwd.aabb, v_splats_s_out, v_splats_w_out, nullptr,
                 vp_opt, vb_opt, num_sh_buffer, sh_value_bits, sh_bounds_stride);
+        } else if (engine().primitive == "triangle") {
+            // TS-3: triangle projection backward is TS-4's; riding 3DGUT's
+            // here would silently corrupt gradients (the TS-2 handoff).
+            throw std::runtime_error(
+                "engine_loss_step: triangle projection backward lands with TS-4");
         } else if (engine_primitive_eval3d(engine().primitive)) {
             projection_3dgut_backward(
                 engine().cur_num_splats, engine_color(), engine().fwd.splats_w,

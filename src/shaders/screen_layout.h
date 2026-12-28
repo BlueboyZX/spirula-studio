@@ -22,3 +22,10 @@
 #define SCRG_SCALE  0
 #define SCRG_OPAC   3
 #define SCRG_RGB    4
+
+// Triangle (TS-3): base opacity (hardness.x, the cull key) + the SH DC base
+// colour the rasterizer lerps the per-vertex ch offsets onto; the projected
+// vertices never ride the row (re-derived from the world attributes).
+#define SCRT_STRIDE 4
+#define SCRT_OPAC  0
+#define SCRT_RGB   1

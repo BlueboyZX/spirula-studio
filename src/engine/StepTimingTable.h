@@ -190,6 +190,7 @@
   X("projection_fwd.projection_fwd_3dgut",           Render,      Splats) \
   X("projection_fwd.projection_packed_fwd",          Render,      Splats) \
   X("projection_fwd.projection_packed_mask",         Render,      Splats) \
+  X("projection_fwd_triangle.projection_fwd_triangle", Render, Splats) \
   X("projection_qgrad.projection_qgrad",             Backward,    Splats) \
   X("projection_qgrad.qgrad_camera_id_bounds",       Backward,    Splats) \
   X("projection_qgrad.qgrad_iota",                   Backward,    Splats) \
@@ -202,6 +203,7 @@
   X("rasterize_bwd_nodepth.rasterize_bwd_3dgut_nodepth", Backward, SplatsPixels) \
   X("rasterize_fwd.rasterize_fwd_2d",                Render,      SplatsPixels) \
   X("rasterize_fwd.rasterize_fwd_3dgut",             Render,      SplatsPixels) \
+  X("rasterize_fwd_triangle.rasterize_fwd_triangle", Render, SplatsPixels) \
   X("rasterize_stochastic.rasterize_stochastic",     Render,      SplatsPixels) \
   X("rasterize_moments.rasterize_moments_3dgut",     Render,      SplatsPixels) \
   X("region.decay_opacity",                          Densify,     Splats) \
