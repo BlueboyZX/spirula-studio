@@ -512,6 +512,8 @@ add_test(NAME triangle_ply_test COMMAND triangle_ply_test)
 set_tests_properties(triangle_ply_test PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
 add_test(NAME triangle_soup_test COMMAND triangle_soup_test)
 set_tests_properties(triangle_soup_test PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
+add_test(NAME triangle_densify_test COMMAND triangle_densify_test)
+set_tests_properties(triangle_densify_test PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
 
 # Optional independent codec for tests; the application has no WebP dependency.
 find_path(SS_TEST_WEBP_INCLUDE_DIR webp/decode.h)
