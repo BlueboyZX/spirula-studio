@@ -1,12 +1,13 @@
-// Vulkan-only launch API for the triangle primitive forward (TS-3): the
-// projection entry + the tile-raster entry, mirroring the shapes of
+// Launch API for the triangle primitive (TS-3): the projection entry + the
+// tile-raster entry, mirroring the shapes of
 // kernels/projection/ProjectionFwd.cuh and
-// kernels/raster/RasterizationEval3DFwd.cuh. Hand-written, not generated:
-// the CUDA instantiations are the parity card's (registration map item 4,
-// docs/notes/triangle-splatting.md); engine sites guard on SS_BACKEND_VULKAN.
-// Triangle rows ride in_splats[6] hardness + [7] ch_coeffs (entries 0-5 are
-// the standard _BasePrimitive3DGS row). No radii output: a triangle has no
-// footprint radius (densification-card concern).
+// kernels/raster/RasterizationEval3DFwd.cuh. The forward entries are
+// dual-backend (the CUDA launchers + generated instantiations are TS-7's);
+// the backward entries are Vulkan-only (CUDA backward unported, TS-4 scope;
+// docs/notes/triangle-splatting.md). Triangle rows ride in_splats[6] hardness
+// + [7] ch_coeffs (entries 0-5 are the standard _BasePrimitive3DGS row). No
+// radii output: a triangle has no footprint radius (densification-card
+// concern).
 #pragma once
 
 #include "backend/api/BackendTypes.h"

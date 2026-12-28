@@ -281,7 +281,9 @@ static void _engine_raster_proj_backward(
         engine().fwd.accum_mode = DensifyAccumMode::None;
 #else
         throw std::runtime_error(
-            "engine_loss_step: primitive \"triangle\" is Vulkan-only for now");
+            "engine_loss_step: triangle backward is Vulkan-only (CUDA "
+            "backward launchers are not ported; see "
+            "docs/notes/triangle-splatting.md)");
 #endif
     } else if (engine_primitive_eval3d(engine().primitive)) {
         const bool rendered_normal = std::get<2>(engine().fwd.renders).data_ptr() != nullptr;
@@ -433,7 +435,7 @@ static void _engine_raster_proj_backward(
         } else if (engine().primitive == "triangle") {
             // TS-4: triangle projection backward -- colour chain only; geometry/
             // hardness/ch grads arrive from the raster backward above. Non-packed,
-            // viewmat grads off. Vulkan-only.
+            // viewmat grads off. Vulkan-only (CUDA backward launchers unported).
 #ifdef SS_BACKEND_VULKAN
             projection_triangle_backward(
                 engine().cur_num_splats, engine_color(),
@@ -445,7 +447,9 @@ static void _engine_raster_proj_backward(
                 sh_bounds_stride);
 #else
             throw std::runtime_error(
-                "engine_loss_step: primitive \"triangle\" is Vulkan-only for now");
+                "engine_loss_step: triangle backward is Vulkan-only (CUDA "
+                "backward launchers are not ported; see "
+                "docs/notes/triangle-splatting.md)");
 #endif
         } else if (engine_primitive_eval3d(engine().primitive)) {
             projection_3dgut_backward(

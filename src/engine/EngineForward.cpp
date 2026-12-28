@@ -461,9 +461,8 @@ void forward_3dgs(
             engine().fwd.splats_s = c;
         } else if (primitive == "triangle") {
             // TS-3 triangle routing (docs/notes/triangle-splatting.md): the
-            // Vulkan launcher reads hardness [6] + ch_coeffs [7]; TS-1 gating
-            // rejects models the ray-triangle test is not lens-exact for.
-#ifdef SS_BACKEND_VULKAN
+            // launcher reads hardness [6] + ch_coeffs [7]; TS-1 gating rejects
+            // non-lens-exact models. Both backends launch it (CUDA = TS-7).
             if (engine().camera.model != CameraModelType::PINHOLE &&
                 engine().camera.model != CameraModelType::FISHEYE)
                 throw std::runtime_error(
@@ -482,10 +481,6 @@ void forward_3dgs(
                 sh_value_packed_opt, sh_value_bounds_opt, num_sh_buffer, sh_value_bits, sh_bounds_stride);
             aabb_2d = a; depths_2d = b;
             engine().fwd.splats_s = c;
-#else
-            throw std::runtime_error(
-                "engine_forward: primitive \"triangle\" is Vulkan-only for now");
-#endif
         } else if (engine_primitive_eval3d(primitive)) {
             auto fn = primitive == "2dgs" ? projection_2dgs_forward
                                           : projection_3dgut_forward;
@@ -667,19 +662,13 @@ void forward_3dgs(
             dist_type, output_median, output_depth, score, engine().fwd.kernel_cut, wrap_x);
         renders = r; render_Ts = rTs; last_ids = lids; render_median = med; distortions = dist;
     } else if (engine_primitive_eval3d(primitive)) {
-#ifdef SS_BACKEND_VULKAN
-        // Triangle routing (TS-3): the CUDA launchers are the parity card's;
-        // the guard keeps the CUDA build link-clean (the projection above
-        // already throws for triangle there).
+        // Triangle routing (TS-3): both backends launch it (the CUDA
+        // launchers are TS-7's); triangle is non-packed, so gaussian_ids is
+        // empty here.
         auto fn = primitive == "triangle" ? rasterize_to_pixels_triangle_fwd
                   : primitive == "2dgs"   ? rasterize_to_pixels_2dgs_fwd
                   : output_normal         ? rasterize_to_pixels_3dgut_normal_fwd
                                           : rasterize_to_pixels_3dgut_fwd;
-#else
-        auto fn = primitive == "2dgs" ? rasterize_to_pixels_2dgs_fwd
-                  : output_normal     ? rasterize_to_pixels_3dgut_normal_fwd
-                                      : rasterize_to_pixels_3dgut_fwd;
-#endif
         auto [r, rTs, lids, dist, med] = fn(
             engine().cur_num_splats,
             in_splats, engine().fwd.splats_s, engine().fwd.gaussian_ids,
