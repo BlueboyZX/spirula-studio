@@ -62,6 +62,11 @@ void set_data_3dgs(
     int sb_lobes
 );
 
+// TS-5 triangle: allocate + seed hardness [N, 2] and ch_coeffs [N, 2, 3].
+// Call right after set_data_3dgs when primitive == "triangle"; hardness.x is
+// the base opacity the shader reads directly. See EngineSetup.cpp.
+void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness);
+
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
 // normals, sample pattern [s, 4]; copied now. Empty program clears it.

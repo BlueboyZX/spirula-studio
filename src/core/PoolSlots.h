@@ -94,6 +94,9 @@ enum class SaveClass : uint8_t {
   X(WorldOpacities                 , "world.opacities",                   Splat    , Resume) \
   X(WorldFeaturesDc                , "world.features_dc",                 Splat    , Resume) \
   X(WorldFeaturesSh                , "world.features_sh",                 Splat    , Resume) \
+  /* ---- triangle world attributes (hardness, per-vertex color offsets) ---- */ \
+  X(WorldHardness                  , "world.hardness",                    Splat    , Resume) \
+  X(WorldChCoeffs                  , "world.ch_coeffs",                   Splat    , Resume) \
   /* ---- Adam moments (fp32) ---- */ \
   X(EngG1Means                     , "eng.g1_means",                      Splat    , Resume) \
   X(EngG1Quats                     , "eng.g1_quats",                      Splat    , Resume) \
@@ -101,12 +104,16 @@ enum class SaveClass : uint8_t {
   X(EngG1Opacities                 , "eng.g1_opacities",                  Splat    , Resume) \
   X(EngG1FeaturesDc                , "eng.g1_features_dc",                Splat    , Resume) \
   X(EngG1FeaturesSh                , "eng.g1_features_sh",                Splat    , Resume) \
+  X(EngG1Hardness                  , "eng.g1_hardness",                   Splat    , Resume) \
+  X(EngG1ChCoeffs                  , "eng.g1_ch_coeffs",                  Splat    , Resume) \
   X(EngG2Means                     , "eng.g2_means",                      Splat    , Resume) \
   X(EngG2Quats                     , "eng.g2_quats",                      Splat    , Resume) \
   X(EngG2Scales                    , "eng.g2_scales",                     Splat    , Resume) \
   X(EngG2Opacities                 , "eng.g2_opacities",                  Splat    , Resume) \
   X(EngG2FeaturesDc                , "eng.g2_features_dc",                Splat    , Resume) \
   X(EngG2FeaturesSh                , "eng.g2_features_sh",                Splat    , Resume) \
+  X(EngG2Hardness                  , "eng.g2_hardness",                   Splat    , Resume) \
+  X(EngG2ChCoeffs                  , "eng.g2_ch_coeffs",                  Splat    , Resume) \
   /* ---- Adam moments (FPBO quant) ---- */ \
   X(EngMeansQfpbo                  , "eng.means_qfpbo",                   Splat    , Resume)  /* +.q/.qb */ \
   X(EngQuatsQfpbo                  , "eng.quats_qfpbo",                   Splat    , Resume)  /* +.q/.qb */ \
@@ -154,6 +161,8 @@ enum class SaveClass : uint8_t {
   X(EngVOpacities                  , "eng.v_opacities",                   Splat    , Never) \
   X(EngVFeaturesDc                 , "eng.v_features_dc",                 Splat    , Never) \
   X(EngVFeaturesSh                 , "eng.v_features_sh",                 Splat    , Never) \
+  X(EngVHardness                   , "eng.v_hardness",                    Splat    , Never) \
+  X(EngVChCoeffs                   , "eng.v_ch_coeffs",                   Splat    , Never) \
   /* ---- gradients (block-wise quantized; non-FPBO grad-quant path) ---- */ \
   X(EngVMeansQ                     , "eng.v_means_q",                     Splat    , Never)  /* +.q/.qb */ \
   X(EngVQuatsQ                     , "eng.v_quats_q",                     Splat    , Never)  /* +.q/.qb */ \

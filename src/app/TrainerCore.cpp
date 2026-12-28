@@ -810,16 +810,27 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     cfg.optim.max_screen_size             = c.max_screen_size;
     cfg.optim.max_screen_size_penalty     = c.max_screen_size_penalty;
     cfg.optim.use_scale_agnostic_mean     = c.use_scale_agnostic_mean;
+    // TS-5 triangle: a triangle has no footprint radius (radii stays 0) and the
+    // scale-agnostic-mean term divides the means update by radii -- left on it
+    // sends splats to infinity. Force it off for triangle.
+    if (c.primitive == "triangle")
+        cfg.optim.use_scale_agnostic_mean = false;
     // quantization level -> bit depths
-    cfg.optim.quantization_level = c.quantization_level;
+    // TS-5 triangle: backward + attribute Adam are fp32-only, so triangle runs
+    // in fp32 mode (every bit depth 32) regardless of the requested level.
+    const int ql = (c.primitive == "triangle") ? 0 : c.quantization_level;
+    cfg.optim.quantization_level = ql;
     cfg.optim.keep_fp32_geometry_grad = c.pca_reg_neighbors > 0;
-    cfg.optim.sh_optim_bits      = c.quantization_level == 0 ? 32 : 8;
-    cfg.optim.sh_value_bits      = c.quantization_level == 0 ? 32 : 16;
-    cfg.optim.non_sh_optim_bits  = c.quantization_level == 0 ? 32 : 16;
-    cfg.optim.image_bits         = c.quantization_level == 0 ? 32 : 16;
+    cfg.optim.sh_optim_bits      = ql == 0 ? 32 : 8;
+    cfg.optim.sh_value_bits      = ql == 0 ? 32 : 16;
+    cfg.optim.non_sh_optim_bits  = ql == 0 ? 32 : 16;
+    cfg.optim.image_bits         = ql == 0 ? 32 : 16;
     cfg.optim.use_per_splat_bias_correction = c.use_per_splat_bias_correction;
     cfg.optim.reg_rendered_only             = c.reg_rendered_only;
-    cfg.optim.use_fused_proj_bwd_optim      = c.use_fused_proj_bwd_optim;
+    // TS-5 triangle: fused backward/optimizer is 3dgs-only (triangle throws
+    // there), so triangle trains on the fp32 non-fused path -- force it off.
+    cfg.optim.use_fused_proj_bwd_optim      =
+        (c.primitive == "triangle") ? false : c.use_fused_proj_bwd_optim;
     cfg.optim.write_densify_world_grad_score =
         c.densify_score_blend_world_grad > 0.0f && densify_ongoing;
     cfg.optim.split_batch     = c.split_batch;
@@ -1855,6 +1866,13 @@ void TrainerSession::setup_engine_steps() {
                   tv(seed.features_dc, 3),
                   BufferView<3>(seed.features_sh.data(), 4, {cap, K, 3}),
                   cfg.sb_lobes);
+    // TS-5 triangle: seed hardness.x (base opacity, read directly -- no sigmoid)
+    // and ch_coeffs. opacity_init here is the raw opacity, not the logit the
+    // 3dgs path stores. See engine_seed_triangle_attrs.
+    if (cfg.primitive == "triangle") {
+        const float opacity_init = cfg.opacity_init.value_or(0.1f);
+        engine_seed_triangle_attrs(opacity_init, 0.99f);
+    }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
     engine_set_bin_tile_size(cfg.bin_tile_size);

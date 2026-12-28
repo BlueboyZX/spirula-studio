@@ -111,6 +111,13 @@ static void _alloc_grad_buffers() {
     engine().grad.opacities.resize(PoolSlot::EngVOpacities, N);
     engine().grad.features_dc.resize(PoolSlot::EngVFeaturesDc, N);
     engine().grad.features_sh.resize(PoolSlot::EngVFeaturesSh, N, K);
+    // TS-5 triangle: the two triangle-only gradient buffers (hardness float2,
+    // ch_coeffs [N, 2] float3). Only triangle allocates them; the raster
+    // backward writes rows 6/7 of v_splats_w into them.
+    if (engine().primitive == "triangle") {
+        engine().grad.hardness.resize(PoolSlot::EngVHardness, N);
+        engine().grad.ch_coeffs.resize(PoolSlot::EngVChCoeffs, N, 2);
+    }
     // Sub-batched training: only the FIRST sub-batch zeroes the per-splat
     // grad accumulators; subsequent sub-batches atomicAdd into them. The
     // optim step then consumes the accumulated grad (with grad_scale = 1/B)
@@ -122,6 +129,10 @@ static void _alloc_grad_buffers() {
         engine().grad.opacities.zero();
         engine().grad.features_dc.zero();
         engine().grad.features_sh.zero();
+        if (engine().primitive == "triangle") {
+            engine().grad.hardness.zero();
+            engine().grad.ch_coeffs.zero();
+        }
     }
 }
 
@@ -182,6 +193,13 @@ static void _engine_raster_proj_backward(
             DeviceTensorFloat2D(engine().grad.features_dc),   // [N, 3]
             DeviceTensorFloat2D(engine().grad.features_sh),   // [N, K, 3]
         };
+        // TS-5 triangle: the raster backward writes two extra world-grad rows,
+        // hardness (row 6) and ch_coeffs (row 7). Only triangle allocates them;
+        // 3dgs / mip keep the six-row layout.
+        if (engine().primitive == "triangle") {
+            v_splats_w.push_back(DeviceTensorFloat2D(engine().grad.hardness));   // [N, 2]
+            v_splats_w.push_back(DeviceTensorFloat2D(engine().grad.ch_coeffs));  // [N, 6]
+        }
     } else if (engine_primitive_eval3d(engine().primitive) || (grad_q && engine().grad.fp32_geometry)) {
         v_splats_w = {
             DeviceTensorFloat2D(engine().grad.means),         // [N, 3]

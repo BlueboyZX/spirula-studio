@@ -272,6 +272,14 @@ static void _ensure_optim_state(int sh_optim_bits, int sh_value_bits,
         engine().optim.g2_scales.resize      (PoolSlot::EngG2Scales,      N);
         engine().optim.g2_opacities.resize   (PoolSlot::EngG2Opacities,   N);
         engine().optim.g2_features_dc.resize (PoolSlot::EngG2FeaturesDc, N);
+        // TS-5 triangle: Adam moments for the two triangle-only attributes
+        // (hardness float2, ch_coeffs [N, 2] float3). Other primitives skip.
+        if (engine().primitive == "triangle") {
+            engine().optim.g1_hardness.resize  (PoolSlot::EngG1Hardness,  N);
+            engine().optim.g1_ch_coeffs.resize (PoolSlot::EngG1ChCoeffs,  N, 2);
+            engine().optim.g2_hardness.resize  (PoolSlot::EngG2Hardness,  N);
+            engine().optim.g2_ch_coeffs.resize (PoolSlot::EngG2ChCoeffs,  N, 2);
+        }
     } else {
         DevicePool::global().free(PoolSlot::EngG1Means);
         DevicePool::global().free(PoolSlot::EngG1Quats);
@@ -414,6 +422,10 @@ static void _ensure_optim_state(int sh_optim_bits, int sh_value_bits,
         engine().optim.g1_scales.zero();      engine().optim.g2_scales.zero();
         engine().optim.g1_opacities.zero();   engine().optim.g2_opacities.zero();
         engine().optim.g1_features_dc.zero(); engine().optim.g2_features_dc.zero();
+        if (engine().primitive == "triangle") {
+            engine().optim.g1_hardness.zero();   engine().optim.g2_hardness.zero();
+            engine().optim.g1_ch_coeffs.zero();  engine().optim.g2_ch_coeffs.zero();
+        }
     } else {
         engine().optim.means_quant_state_fpbo       .zero();
         engine().optim.quats_quant_state_fpbo       .zero();
@@ -934,6 +946,26 @@ void engine_optim_step(int step, const OptimConfig& cfg) {
                 cfg.dc_reg_weight * (float)N, 0.5f / 0.28209479177387814f,
                 SbOptimCells{}, grad_scale, zero_grad);
         }
+    }
+
+    // TS-5 triangle: plain fp32 Adam for hardness (opacity lr) and ch_coeffs
+    // (DC lr), mirroring features_dc above. Rides the fp32 branch, so triangle
+    // requires non_sh_optim_bits = 32. Python gave features_ch the DC rate.
+    if (engine().primitive == "triangle" && !non_sh_optim.enabled) {
+        fused_adam_step(N,
+            DeviceTensorFloat2D(engine().world.hardness),
+            DeviceTensorFloat2D(engine().grad.hardness),
+            DeviceTensorFloat2D(engine().optim.g1_hardness),
+            DeviceTensorFloat2D(engine().optim.g2_hardness),
+            cfg.lr_opacities, step + 1, per_splat_steps,
+            0.0f, 0.0f, SbOptimCells{}, grad_scale, zero_grad);
+        fused_adam_step(N,
+            DeviceTensorFloat2D(engine().world.ch_coeffs),
+            DeviceTensorFloat2D(engine().grad.ch_coeffs),
+            DeviceTensorFloat2D(engine().optim.g1_ch_coeffs),
+            DeviceTensorFloat2D(engine().optim.g2_ch_coeffs),
+            cfg.lr_features_dc, step + 1, per_splat_steps,
+            0.0f, 0.0f, SbOptimCells{}, grad_scale, zero_grad);
     }
 
     SbOptimCells sb;

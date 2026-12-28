@@ -6,6 +6,7 @@
 #include "engine/EngineState.h"
 
 #include <stdexcept>
+#include <vector>
 
 
 void set_data_3dgs(
@@ -59,6 +60,23 @@ void set_data_3dgs(
     }
 
     engine().world.initialized = true;
+}
+
+
+// TS-5 triangle: allocate + seed hardness [N, 2] and ch_coeffs [N, 2, 3].
+// hardness.x is the base opacity the shader reads directly (no sigmoid);
+// ch_coeffs start at zero so both vertices share the DC colour.
+void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness) {
+    auto& w = engine().world;
+    const int64_t N = engine().max_num_splats;
+    if (N <= 0)
+        throw std::runtime_error("engine_seed_triangle_attrs: no splats allocated");
+    w.hardness.resize(PoolSlot::WorldHardness, N);
+    w.ch_coeffs.resize(PoolSlot::WorldChCoeffs, N, 2);
+    std::vector<float2> h((size_t)N, float2{init_opacity, init_edge_hardness});
+    backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
+                         (size_t)N * sizeof(float2), backend::MemcpyKind::HostToDevice);
+    w.ch_coeffs.zero();
 }
 
 
