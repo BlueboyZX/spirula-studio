@@ -304,6 +304,9 @@ void write_splat(const SplatCloud& c, const std::string& path, const SplatWriteO
         throw std::runtime_error(std::string(splat_format_name(o.format)) + " cannot mark splats as 2DGS");
     if (c.primitive == "mip" && (o.format == SplatFormat::Glb || o.format == SplatFormat::Usd))
         throw std::runtime_error(std::string(splat_format_name(o.format)) + " cannot mark splats as anti-aliased (mip)");
+    // No codec carries hardness/ch_coeffs; a triangle file is PLY-only.
+    if (c.primitive == "triangle" && o.format != SplatFormat::Ply)
+        throw std::runtime_error(std::string(splat_format_name(o.format)) + " cannot store triangle splats");
     if (o.linear && o.format != SplatFormat::Glb && o.format != SplatFormat::Ply)
         throw std::runtime_error(std::string(splat_format_name(o.format)) + " cannot store linear colour");
     std::error_code ec;

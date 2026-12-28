@@ -60,6 +60,10 @@ void append(SplatCloud& out, const SplatCloud& in, const std::vector<uint8_t>& k
     push(out.opacities, in.opacities, 1);
     push(out.features_dc, in.features_dc, 3);
     if (in.coeffs() > 0) push(out.features_sh, in.features_sh, in.coeffs() * 3);
+    if (in.primitive == "triangle") {
+        push(out.hardness, in.hardness, 2);
+        push(out.ch_coeffs, in.ch_coeffs, 6);
+    }
     for (uint8_t k : keep) out.num += k;
 }
 
@@ -98,7 +102,7 @@ void visit_partition_splats(const ScenePartition& p, const std::vector<std::stri
                             const std::function<void(const std::string&)>& log) {
     stats = MergeStats{};
     stats.parts.resize((size_t)p.num_parts);
-    std::optional<bool> mip;
+    std::optional<bool> mip, triangle;
     for (int k = 0; k < p.num_parts; k++) {
         if (k >= (int)paths.size() || paths[(size_t)k].empty()) continue;
         std::string ply, run_dir;  // C++17 lambdas cannot capture structured bindings
@@ -161,6 +165,10 @@ void visit_partition_splats(const ScenePartition& p, const std::vector<std::stri
                 if (mip && *mip != part_mip)
                     throw std::runtime_error("cannot merge Mip-trained and classic or untagged splats in one PLY: " + ply);
                 mip = part_mip;
+                const bool part_tri = c.primitive == "triangle";
+                if (triangle && *triangle != part_tri)
+                    throw std::runtime_error("cannot merge triangle and non-triangle splats in one PLY: " + ply);
+                triangle = part_tri;
                 if (rows) rows(c, keep);
             }
         });
@@ -172,6 +180,7 @@ void visit_partition_splats(const ScenePartition& p, const std::vector<std::stri
         }
     }
     if (mip.value_or(false)) stats.primitive = "mip";
+    else if (triangle.value_or(false)) stats.primitive = "triangle";
 }
 
 }  // namespace
@@ -190,6 +199,10 @@ SplatCloud merge_partition_splats(const ScenePartition& p, const std::vector<std
     out.opacities.reserve((size_t)stats.total);
     out.features_dc.reserve((size_t)stats.total * 3);
     out.features_sh.reserve((size_t)stats.total * out.coeffs() * 3);
+    if (stats.primitive == "triangle") {
+        out.hardness.reserve((size_t)stats.total * 2);
+        out.ch_coeffs.reserve((size_t)stats.total * 6);
+    }
     MergeStats checked;
     visit_partition_splats(p, paths, checked, [&](SplatCloud& c, const std::vector<uint8_t>& keep) {
         pad_color(c, out.basis());

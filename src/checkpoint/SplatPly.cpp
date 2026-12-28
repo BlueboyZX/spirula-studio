@@ -210,7 +210,8 @@ std::string splat_ply_header(int64_t vertices, const ColorBasis& basis,
         if (!valid_region_camera_hash(region_camera_hash)) throw std::runtime_error("invalid partition camera metadata reference");
         h << "comment spirula_roi_cameras " << region_camera_hash << "\n";
     }
-    if (primitive == "mip" || primitive == "2dgs") h << "comment SplatRenderMode: " << primitive << "\n";
+    if (primitive == "mip" || primitive == "2dgs" || primitive == "triangle")
+        h << "comment SplatRenderMode: " << primitive << "\n";
     if (y_up) h << "comment spirula_coordinate_system supersplat_y_up\n";
     h << "element vertex " << std::setfill('0') << std::setw(20) << vertices << "\n";
     h << "property float x\nproperty float y\nproperty float z\n";
@@ -223,13 +224,18 @@ std::string splat_ply_header(int64_t vertices, const ColorBasis& basis,
     h << "property float opacity\n";
     h << "property float scale_0\nproperty float scale_1\nproperty float scale_2\n";
     h << "property float rot_0\nproperty float rot_1\nproperty float rot_2\nproperty float rot_3\n";
+    if (primitive == "triangle") {
+        h << "property float hardness_0\nproperty float hardness_1\n";
+        for (int j = 0; j < 6; j++) h << "property float ch_coeffs_" << j << "\n";
+    }
     if (refinement_score) h << "property float refinement_score\n";
     h << "end_header\n";
     return h.str();
 }
 
-int splat_ply_row_floats(const ColorBasis& basis) {
-    return 3 + 3 + 3 + 3 * basis.coeffs() + 1 + 3 + 4;
+int splat_ply_row_floats(const ColorBasis& basis, const std::string& primitive) {
+    return 3 + 3 + 3 + 3 * basis.coeffs() + 1 + 3 + 4 +
+           (primitive == "triangle" ? 8 : 0);
 }
 
 void splat_ply_put_rest(const float* rest, const ColorBasis& basis, float* out) {
@@ -286,6 +292,15 @@ public:
         _linear_opacity = _co >= 0;
         if (!_linear_opacity) _co = col("opacity");
         for (int k = 0; k < 3; k++) _cd[k] = col("f_dc_" + std::to_string(k));
+        // Triangle attributes: required when the file is tagged triangle,
+        // picked up when present otherwise (a forward-compatible extra).
+        for (int k = 0; k < 2; k++) _chard[k] = find_prop(_h, "hardness_" + std::to_string(k));
+        for (int k = 0; k < 6; k++) _chc[k] = find_prop(_h, "ch_coeffs_" + std::to_string(k));
+        _tri = _h.primitive == "triangle";
+        _tri_attrs = _chard[0] >= 0 && _chard[1] >= 0;
+        for (int k = 0; k < 6 && _tri_attrs; k++) _tri_attrs = _chc[k] >= 0;
+        if (_tri && !_tri_attrs)
+            throw std::runtime_error(path + ": triangle splat PLY is missing hardness/ch_coeffs properties");
 
         // f_rest_<i>: red 0..K-1, then green, then blue (channel-major);
         // sb_params_<f * L + l>: field f of lobe l.
@@ -343,6 +358,10 @@ public:
         dst.opacities.resize((size_t)n);
         dst.features_dc.resize((size_t)n * 3);
         dst.features_sh.resize(_K > 0 ? (size_t)(n * _K * 3) : 0);
+        if (_tri_attrs) {
+            dst.hardness.resize((size_t)n * 2);
+            dst.ch_coeffs.resize((size_t)n * 6);
+        }
     }
 
     // The next nr rows of the file into dst's rows [at, at + nr).
@@ -416,6 +435,11 @@ private:
         for (int f = 0; f < sb::kLobeFloats && L > 0; f++)
             for (int l = 0; l < L; l++)
                 lobes[l * sb::kLobeFloats + f] = v[_csb[(size_t)(f * L + l)]];
+        if (_tri_attrs) {
+            out.hardness[(size_t)i * 2 + 0] = v[_chard[0]];
+            out.hardness[(size_t)i * 2 + 1] = v[_chard[1]];
+            for (int k = 0; k < 6; k++) out.ch_coeffs[(size_t)i * 6 + k] = v[_chc[k]];
+        }
         if (_h.y_up)
             _y_up.apply(&out.means[i*3], &out.quats[i*4],
                         K > 0 ? &out.features_sh[i*K*3] : nullptr, out.basis(), true);
@@ -427,7 +451,9 @@ private:
     PlyHeader _h;
     SplatCloud _shape;
     int _cx = 0, _cy = 0, _cz = 0, _cq[4] = {}, _cs[3] = {}, _co = 0, _cd[3] = {};
+    int _chard[2] = {}, _chc[6] = {};
     bool _linear_opacity = false;
+    bool _tri = false, _tri_attrs = false;
     std::vector<int> _crest, _csb;
     int64_t _K_sh = 0, _K = 0, _K_file = 0;
     std::vector<float> _vals;
@@ -474,9 +500,13 @@ void read_splat_ply_chunks(
 
 void write_splat_ply_rows(const SplatCloud& c, std::ostream& ply, std::vector<float>& buf,
                               const uint8_t* keep, const SplatTransform* moved) {
+    if (c.primitive == "triangle" &&
+        (c.hardness.size() < (size_t)c.num * 2 || c.ch_coeffs.size() < (size_t)c.num * 6))
+        throw std::runtime_error("triangle splat PLY: hardness/ch_coeffs arrays are too small for " +
+                                 std::to_string(c.num) + " splats");
     const ColorBasis basis = c.basis();
     const int64_t K = c.coeffs();
-    const int row_floats = splat_ply_row_floats(basis);
+    const int row_floats = splat_ply_row_floats(basis, c.primitive);
     const int kRowsPerFlush = (int)std::max<size_t>(1, kFileBufferBytes / (row_floats * sizeof(float)));
     buf.resize((size_t)row_floats * kRowsPerFlush);
     int rows = 0;
@@ -510,6 +540,11 @@ void write_splat_ply_rows(const SplatCloud& c, std::ostream& ply, std::vector<fl
         row[p++] = c.opacities[(size_t)i];
         for (int a = 0; a < 3; a++) row[p++] = scale[a];
         for (int a = 0; a < 4; a++) row[p++] = quat[a];
+        if (c.primitive == "triangle") {
+            row[p++] = c.hardness[(size_t)i * 2 + 0];
+            row[p++] = c.hardness[(size_t)i * 2 + 1];
+            for (int a = 0; a < 6; a++) row[p++] = c.ch_coeffs[(size_t)i * 6 + a];
+        }
         if (++rows == kRowsPerFlush) flush();
     }
     flush();

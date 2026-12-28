@@ -4,6 +4,8 @@
 // Splatting release established: x y z / nx ny nz / f_dc_0..2 / f_rest_* /
 // sb_params_* / opacity / scale_0..2 / rot_0..3, raw -- log scales, logit
 // opacity, (w,x,y,z) quaternion, DC as the SH coefficient (colour - 0.5) / C0.
+// Triangle splats tag the file `comment SplatRenderMode: triangle` and carry
+// hardness_0..1 / ch_coeffs_0..5 after rot_3 (docs/notes/triangle-splatting.md).
 // sb_params_{f * L + l} is field f of spherical-beta lobe l, as Deformable
 // Beta Splatting's code and gsplat write it. The file stores f_rest
 // channel-major and the lobes field-major; the engine wants both
@@ -36,6 +38,12 @@ struct SplatCloud {
     // [num, coeffs(), 3], coefficient-major, SH bands then lobes
     // (core/ColorBasis.h) -- what set_data_3dgs wants. Empty when coeffs() is 0.
     std::vector<float> features_sh;
+
+    // Triangle only: [num, 2] hardness (x = linear opacity, y = edge
+    // hardness) and [num, 6] per-vertex colour offsets ch_coeffs. Empty
+    // for every other primitive.
+    std::vector<float> hardness;
+    std::vector<float> ch_coeffs;
 
     int64_t dim_sh() const { return (int64_t)(sh_degree + 1) * (sh_degree + 1); }
     ColorBasis basis() const { return {sh_degree, sb_lobes}; }
@@ -84,7 +92,8 @@ void transform_splat_ply(const std::string& source, const std::string& destinati
 std::string splat_ply_header(int64_t vertices, const ColorBasis& basis,
                              const std::string& primitive = "", bool y_up = false,
                              const std::string& region_camera_hash = "", bool refinement_score = false);
-int splat_ply_row_floats(const ColorBasis& basis);
+int splat_ply_row_floats(const ColorBasis& basis,
+                         const std::string& primitive = "");
 void splat_ply_put_rest(const float* rest, const ColorBasis& basis, float* out);
 
 // Resolve a PLY, TAR, checkpoint or run to (PLY, run directory), newest step
