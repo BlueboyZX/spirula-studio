@@ -18,6 +18,7 @@
 #include "backend/api/BackendRuntime.h"
 #include "checkpoint/SplatPly.h"
 #include "mesh/Meshing.h"
+#include "mesh/TriangleSoup.h"
 #include "app/MeshPreviewFile.h"
 #include "mesh/MeshCheck.h"
 #include "mesh/MeshImport.h"
@@ -453,24 +454,49 @@ int spirula_mesh_main(int argc, char** argv) {
         std::string out_base = meshing::mesh_output_strip_ext(o.output);
         if (out_base.empty())
             out_base = (splat_ply.parent_path() / "mesh").string();
-        {
-            std::vector<std::string> dropped;
-            const std::vector<meshing::MeshOutputRequest> outputs =
-                meshing::plan_mesh_outputs(specs, modes, out_base, &dropped);
-            if (outputs.empty())
-                throw std::runtime_error(dropped.empty()
-                                             ? std::string("nothing to write")
-                                             : dropped.front());
-            std::string err = meshing::check_mesh_outputs_safe(
-                outputs, {splat_ply.string()});
-            if (!err.empty()) throw std::runtime_error(err);
-        }
+        std::vector<std::string> dropped;
+        const std::vector<meshing::MeshOutputRequest> outputs =
+            meshing::plan_mesh_outputs(specs, modes, out_base, &dropped);
+        if (outputs.empty())
+            throw std::runtime_error(dropped.empty()
+                                         ? std::string("nothing to write")
+                                         : dropped.front());
+        std::string err = meshing::check_mesh_outputs_safe(
+            outputs, {splat_ply.string()});
+        if (!err.empty()) throw std::runtime_error(err);
         // Meshing reads geometry and DC colour only; skipping f_rest
         // skips most of the file.
         spirula::SplatCloud splats =
             spirula::read_splat_ply(splat_ply.string(), /*want_sh=*/false);
         mlog::out(mlog::Stage::Loading, mmsg::gaussians_loaded,
                   {(long long)splats.num});
+
+        if (splats.primitive == "triangle") {
+            // The soup is already triangles: corners + faces from the world
+            // rows, no volumetric stages and no cameras (issue #7's answer --
+            // docs/notes/triangle-splatting.md, "Export & mesh wiring").
+            for (const meshing::MeshColorMode mode : modes)
+                if (mode == meshing::MeshColorMode::Texture)
+                    throw std::runtime_error(
+                        "triangle soup: --color texture needs the meshing "
+                        "pipeline; use none or vertex");
+            int64_t kept = 0;
+            const meshing::MeshData soup = meshing::triangle_soup_to_mesh(
+                splats.means.data(), splats.quats.data(), splats.scales.data(),
+                splats.features_dc.data(), splats.ch_coeffs.data(), splats.num,
+                &kept);
+            if (kept < splats.num)
+                mlog::out_raw(mlog::Stage::Stats,
+                              std::to_string(splats.num - kept) +
+                                  " non-finite triangle splats dropped");
+            for (const auto& r : outputs)
+                meshing::write_mesh(soup, r.mode, r.spec, r.base, o.m.verbose);
+            mlog::out_raw(mlog::Stage::Done,
+                          "triangle soup: " + std::to_string(soup.V.size()) +
+                              " vertices, " + std::to_string(soup.F.size()) +
+                              " faces -> " + out_base);
+            return 0;
+        }
 
         JsonValue run_cfg;
         fs::path cfg_path = run_dir / "config.json";
