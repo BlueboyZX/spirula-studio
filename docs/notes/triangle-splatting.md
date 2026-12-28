@@ -11,11 +11,13 @@ maintainer's own migration rather than introducing a foreign primitive.
 
 Status: **partially implemented.** The triangle primitive trains end-to-end
 natively (Vulkan; CUDA forward), exports a triangle-tagged splat PLY and feeds
-`spirula mesh` through TriangleSoup, and the OpaqueStrategy annealing schedule
-is implemented as the opt-in `anneal_enable` setting (TS-5c). The
-densification/strategy port (relocation, triangle subdivision, geometry
-freeze, second-order optimizer) remains **design only** — see the port plan
-below.
+`spirula mesh` through TriangleSoup, the OpaqueStrategy annealing schedule is
+implemented as the opt-in `anneal_enable` setting (TS-5c), and the
+densification port is implemented as the opt-out `triangle_densify_enable`
+setting (TS-5b, default ON): midpoint subdivision + MCMC relocation + geometry
+freeze + triangle MCMC noise, host-side, with attribute carry; OFF reproduces
+the fixed seed count. The Gauss-Newton Hessian diagonal remains **design
+only** (second-order optimizer workstream) — see the port plan below.
 
 ## Citation convention
 
@@ -375,19 +377,30 @@ follows — some mechanisms already exist natively, some are new:
   `anneal_enable` setting (TS-5c): the per-step ramps resolve in
   `build_step_config` and feed the world row after the optimizer; no
   `3dgs`/`2dgs` analogue ramps opacity to ~1.
-- **MCMC relocation, prob = opacity × radius** → native relocate
-  (`Relocation.cu`); the probability and the mask unions (oversize, low
-  opacity, hard prune, floater, quantile) are new policy.
-- **Split densification** (`8e610908`) → native split is a long-axis quat/scale
-  split (`Relocation.cu:47-68`); triangles need subdivision rather than an
-  axis split — the one genuinely new densify geometry.
-- **Geometry-optimizer freeze near end** (`43d726de`) → native optimizer
-  parameter gating.
-- **Gauss-Newton Hessian diagonal** (`PrimitiveOpaqueTriangle.cuh:587`) and
-  **dedicated MCMC noise** (`8eac234d`) → native second-order optimizer +
-  noise kernels, triangle variants.
+- **MCMC relocation, prob = opacity × radius** — implemented (TS-5b) as a
+  host-side branch in `EngineDensify.cpp`: sampled parents subdivide into the
+  dead slots; the probability is mapped opacity × max world-space edge (the
+  live reference `_get_probs` is sigmoid-only — its radius term is commented
+  out; documented in code). Mask unions: non-finite opacity, min opacity in
+  the refine window, hard prune at the warmup epoch, floater band against the
+  anneal floor; the quantile cut stays dead (`if False:` in the reference).
+- **Split densification** (`8e610908`) — implemented (TS-5b): midpoint 1→4
+  subdivision (`TriangleDensify.h`), replacing the long-axis quat/scale split
+  (`Relocation.cu:47-68`) that triangles cannot use; children carry hardness,
+  ch_coeffs, features_dc and features_sh by row index.
+- **Geometry-optimizer freeze near end** (`43d726de`) — implemented (TS-5b):
+  geometry channels zero their LR past (29/30)·run via the native `lr <= 0`
+  skip channel; colors keep learning.
+- **Dedicated MCMC noise** (`8eac234d`) — implemented (TS-5b): per-step mean
+  jitter from `pendensify.slang`'s edge-covariance kernel, gated by the
+  anneal-floor band; runs every step including past the freeze, at the
+  pre-freeze amplitude.
+- **Gauss-Newton Hessian diagonal** (`PrimitiveOpaqueTriangle.cuh:587`) —
+  remains **design only**: second-order optimizer workstream.
 - Scale clipping (`max_scale2d`/`max_scale3d`) and the `radii`/`max_blending`
-  state → native densify state.
+  state — cut with reasons: the reference's clip thresholds default to `inf`
+  (no-ops), and triangles have no radii; the mask unions use the opacity /
+  hardness analogues above instead.
 
 ## Export & mesh wiring (answering issue #7)
 

@@ -125,15 +125,16 @@ non-PLY formats refuse the tag. `triangle_soup_test` holds the TriangleSoup
 adapter to the parity reference formulas and round-trips the written mesh
 through the mesh reader. Run them as `./build_vulkan/triangle_parity` and
 `./build_vulkan/triangle_grad_test` — ctest covers the app-level tests
-only; `triangle_ply_test` and `triangle_soup_test` are registered with ctest
-(cpu, headless), and `triangle_cross_parity` follows the dump/compare
-workflow above.
+only; `triangle_ply_test`, `triangle_soup_test` and `triangle_densify_test`
+are registered with ctest (cpu, headless), and `triangle_cross_parity`
+follows the dump/compare workflow above.
 
 Triangle training carries documented limits while the port is incomplete:
 training is Vulkan-only (the backward pass is not ported to CUDA; the
 forward runs on both backends), PINHOLE only (the FISHEYE backward was an
-empty stub in the Python era), densification is gated to the fixed seed
-count (the native densify is radii-keyed and triangles have no radii),
+empty stub in the Python era), densification is a host-side triangle branch
+behind `triangle_densify_enable` (default ON; OFF reproduces the fixed seed
+count — the native radii-keyed densify stays unused for triangles),
 `--packed 0` is required (packed triangle projection is not ported), the
 fused and grad-quant paths throw rather than approximate, and viewmat
 gradients are off. The design and its decisions live in
@@ -355,6 +356,7 @@ as GPU image caching. It runs without a GPU on either backend.
 | triangle PLY export, merge, or checkpoint capture | `triangle_ply_test` |
 | the triangle soup-to-mesh adapter (`src/mesh/TriangleSoup.h`) | `triangle_soup_test`, then `spirula mesh <checkpoint>` on a triangle-tagged run |
 | the triangle annealing schedule (`anneal_enable`) | an ON-vs-OFF bicycle pair: OFF reproduces the recorded baseline within run-to-run variance; saturation histograms and soup-mesh counts for both |
+| triangle densify/subdivision (`triangle_densify_enable`) | ON-vs-OFF bicycle cells plus the ON+ON coexistence cell: OFF reproduces the fixed-seed-count baseline; the `[densify]` round log gives the count trajectory; saturation histograms and a soup-mesh count on the densified run |
 | the primitive config choices or the GUI primitive lists | `train_config_test`; the five-entry lists and `spirula train --help` |
 | anything | one short training run per backend on a public scene |
 
