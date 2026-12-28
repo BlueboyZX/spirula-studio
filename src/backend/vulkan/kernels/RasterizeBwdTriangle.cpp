@@ -179,6 +179,11 @@ std::tuple<
         p.v_out_rgb = (uint64_t)std::get<0>(v_render_outputs).data_ptr();
         p.v_out_depth =
             vkk::or_fallback(std::get<1>(v_render_outputs).data_ptr());
+        // A triangle always renders a normal (RGB_DN), so the loss binds
+        // v_render_normal; null here faults the kernel under kRbNormalBound
+        // (mirrors RasterizeBwd.cpp's 3dgut binding).
+        p.v_out_normal =
+            vkk::or_fallback(std::get<2>(v_render_outputs).data_ptr());
         p.v_render_Ts = (uint64_t)v_render_Ts.data_ptr();
         p.v_median = vkk::null_fallback();  // md == false
         if (v_distortion_outputs.has_value()) {
