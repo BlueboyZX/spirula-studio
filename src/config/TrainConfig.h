@@ -222,6 +222,15 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(std::string, random_init_spread, "median", "splats", "expert", "median|mean") \
     X(float, random_init_std, 1.0f, "splats", "expert", "")                  \
                                                                              \
+    /* Annealing (TS-5c): triangle-only ramps; off by default, so TS-5      \
+       behavior. Defaults read from opaque.py (0.99 / 0.9999 / 6000 of      \
+       30000 / full horizon); fractions follow the run under --speed. */      \
+    X(bool, anneal_enable, false, "splats", "advanced", "")                  \
+    X(float, anneal_final_hardness, 0.99f, "splats", "expert", "")           \
+    X(float, anneal_final_opacity_floor, 0.9999f, "splats", "expert", "")    \
+    X(float, anneal_warmup_fraction, 0.2f, "splats", "expert", "")           \
+    X(float, anneal_stop_fraction, 1.0f, "splats", "expert", "")             \
+                                                                             \
     /* ==== detail -- how many splats there are and where they go ==== */    \
     X(std::string, quality, "medium", "detail", "basic", "low|medium|high|ultra") \
     X(std::string, speed, "quality", "detail", "basic", "quality|balanced|fast|ultrafast") \
