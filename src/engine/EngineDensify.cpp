@@ -494,6 +494,39 @@ static void _tri_screen_clip(const DensifyConfig& cfg, int64_t cur,
                              (int64_t)rows.size(), cfg.triangle_anneal_floor);
 }
 
+// QUAL-5 C2: rows an epoch boundary marked for the next refine round's dead
+// set. Cleared when consumed and at the warmup reset.
+static std::vector<int64_t> s_mb_pending;
+
+// QUAL-5 C2: zero the accumulator's live rows (epoch reset).
+static void _tri_mb_clear(int64_t cur) {
+    auto& mb = engine().optim.mb_bits;
+    if (mb.data_ptr() == nullptr || cur <= 0) return;
+    std::vector<float> z((size_t)cur, 0.0f);
+    backend::memcpy_sync(mb.data_ptr(), z.data(), (size_t)cur * sizeof(float),
+                         backend::MemcpyKind::HostToDevice);
+}
+
+// QUAL-5 C2: rows whose epoch peak vis stayed under min_opacity join the
+// next refine round's dead set (opaque.py:329-348); accumulator resets.
+static void _tri_mb_mark(const DensifyConfig& cfg, int64_t cur, int step) {
+    auto& mb = engine().optim.mb_bits;
+    if (mb.data_ptr() == nullptr || cur <= 0) return;
+    std::vector<float> vals((size_t)cur);
+    backend::memcpy_sync(vals.data(), mb.data_ptr(),
+                         (size_t)cur * sizeof(float),
+                         backend::MemcpyKind::DeviceToHost);
+    int64_t marked = 0;
+    for (int64_t i = 0; i < cur; ++i)
+        if (triangle_densify::tri_mb_prune(vals[(size_t)i], cfg.min_opacity)) {
+            s_mb_pending.push_back(i);
+            ++marked;
+        }
+    _tri_mb_clear(cur);
+    std::fprintf(stderr, "[densify] step=%d mb-boundary marked=%lld n=%lld\n",
+                 step, (long long)marked, (long long)cur);
+}
+
 // TS-5b triangle densify branch: relocate (subdivision into dead slots) +
 // add (corner children into new tail rows) + per-step MCMC noise, mirroring
 // opaque.py's densify(); growth clamps to the pool cap.
@@ -508,6 +541,23 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
     const bool refine_round = cfg.refine_every > 0 && step >= cfg.refine_every &&
                               step % cfg.refine_every == 0;
     std::vector<int64_t> carry_dst, carry_src;   // attribute + shadow carry pairs
+
+    // QUAL-5 C2: epoch-boundary visibility prune (opaque.py:203-211); the
+    // fwd accumulator IS the epoch running max, boundaries join marked rows
+    // to the next refine round's dead set.
+    if (cfg.n_train_cameras > 0 &&
+        engine().optim.mb_bits.data_ptr() != nullptr) {
+        engine().optim.mb_seen += engine().camera.num;
+        if (step == cfg.triangle_warmup_step) {
+            engine().optim.mb_seen = 0;
+            s_mb_pending.clear();
+            _tri_mb_clear(cur);
+        } else if (step > cfg.triangle_warmup_step &&
+                   engine().optim.mb_seen > cfg.n_train_cameras) {
+            engine().optim.mb_seen = 0;
+            _tri_mb_mark(cfg, cur, step);
+        }
+    }
 
     if (refine_round) {
         std::vector<float3> means, scales;
@@ -543,6 +593,20 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             if (hard_epoch && hx < kTriHardPruneOpacity) kill = true;
             if (floater_a >= 0.0f && hx < floater_a) kill = true;
             if (kill) dead.push_back(i); else alive.push_back(i);
+        }
+        // QUAL-5 C2: epoch-boundary marks join the dead set; alive re-derives.
+        if (!s_mb_pending.empty()) {
+            std::sort(s_mb_pending.begin(), s_mb_pending.end());
+            dead.insert(dead.end(), s_mb_pending.begin(), s_mb_pending.end());
+            std::sort(dead.begin(), dead.end());
+            dead.erase(std::unique(dead.begin(), dead.end()), dead.end());
+            s_mb_pending.clear();
+            std::vector<char> is_dead((size_t)cur, 0);
+            for (int64_t d : dead) is_dead[(size_t)d] = 1;
+            alive.clear();
+            alive.reserve((size_t)cur + 16);
+            for (int64_t i = 0; i < cur; ++i)
+                if (!is_dead[(size_t)i]) alive.push_back(i);
         }
         const int64_t n_dead = (int64_t)dead.size();
         const int64_t n_alive = (int64_t)alive.size();

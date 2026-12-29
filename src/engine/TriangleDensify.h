@@ -223,4 +223,10 @@ inline float tri_screen_clip_log(float radius, float limit, float hardness) {
     return std::log(o);
 }
 
+// QUAL-5 C2: the epoch prune comparison (opaque.py:338): peak vis under
+// the threshold marks the row. NaN compares false, as in the reference.
+inline bool tri_mb_prune(float peak_vis, float threshold) {
+    return peak_vis < threshold;
+}
+
 }  // namespace triangle_densify

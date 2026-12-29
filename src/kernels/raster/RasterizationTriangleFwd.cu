@@ -220,8 +220,12 @@ std::tuple<
     DistortionType dist_type,
     bool output_median,
     bool output_depth,
-    SplatScoreRender score
+    SplatScoreRender score,
+    const DeviceVector<float>& max_blending_bits
 ) {
+    // QUAL-5 C2: the CUDA leg of the visibility accumulator is a follow-up
+    // card; the kernel is unchanged, so the buffer stays empty here.
+    (void)max_blending_bits;
     // Non-packed only (the mask + scan compaction axis is a later card); the
     // engine passes an empty gaussian_ids for the triangle.
     if (gaussian_ids.data_ptr())
@@ -247,3 +251,5 @@ std::tuple<
         tile_offsets, flatten_ids, macro_log2, output_depth, score
     );
 }
+
+bool rasterize_triangle_fwd_has_max_blending() { return false; }

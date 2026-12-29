@@ -246,6 +246,9 @@ struct DensifyConfig {
     // backstop: the penalty needs room to find a balance above the limit,
     // and a same-step split is what pays for the shrink.
     bool  clip_screen_size_at_refine    = false;
+    // QUAL-5 C2: dataset train-camera count driving the epoch-boundary
+    // visibility prune; 0 disables it (reference: info["n_train"]).
+    int64_t n_train_cameras             = 0;
     float max_world_size                = 0.0f;
     float noise_lr                      = 0.0f;
     float noise_lr_final                = 0.0f;

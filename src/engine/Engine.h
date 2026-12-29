@@ -178,7 +178,9 @@ void forward_3dgs(
     bool output_median = false,
     int dist_type = 0,  // DistortionType (0=None,1=D,2=RGB_D,3=DN,4=RGB_DN)
     bool output_normal = false,
-    int sb_lobes = -1   // the first n lobes of each splat; < 0 = all
+    int sb_lobes = -1,  // the first n lobes of each splat; < 0 = all
+    // QUAL-5 C2: triangle visibility accumulator; empty = off.
+    const DeviceVector<float>& mb_bits = {}
 );
 
 // Hand back the per-splat SCREEN buffers the last forward filled (the

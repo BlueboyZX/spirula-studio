@@ -249,7 +249,8 @@ void forward_3dgs(
     bool output_median,      // also emit per-pixel median depth
     int dist_type_int,       // distortion channel set (DistortionType); emits D = W*S - C^2
     bool output_normal,
-    int sb_lobes
+    int sb_lobes,
+    const DeviceVector<float>& mb_bits  // QUAL-5 C2: triangle visibility acc
 ) {
     // Read-and-clear, like the pending flags below. A stochastic frame renders
     // no median, distortion or score.
@@ -668,23 +669,39 @@ void forward_3dgs(
         renders = r; render_Ts = rTs; last_ids = lids; render_median = med; distortions = dist;
     } else if (engine_primitive_eval3d(primitive)) {
         // Triangle routing (TS-3): both backends launch it (the CUDA
-        // launchers are TS-7's); triangle is non-packed, so gaussian_ids is
-        // empty here.
-        auto fn = primitive == "triangle" ? rasterize_to_pixels_triangle_fwd
-                  : primitive == "2dgs"   ? rasterize_to_pixels_2dgs_fwd
-                  : output_normal         ? rasterize_to_pixels_3dgut_normal_fwd
-                                          : rasterize_to_pixels_3dgut_fwd;
-        auto [r, rTs, lids, dist, med] = fn(
-            engine().cur_num_splats,
-            in_splats, engine().fwd.splats_s, engine().fwd.gaussian_ids,
-            engine().camera.viewmats, engine().camera.intrins,
-            engine().camera.model_str,
-        engine().camera.distortion_str, engine().camera.dist_coeffs,
-            engine().fwd.aabb,
-            (uint32_t)engine().camera.width, (uint32_t)engine().camera.height,
-            tile_offsets, flatten_ids, engine().fwd.macro_log2,
-            dist_type, output_median, output_depth, score);
-        renders = r; render_Ts = rTs; last_ids = lids; render_median = med; distortions = dist;
+        // launchers are TS-7's); non-packed, so gaussian_ids is empty.
+        // QUAL-5 C2: triangle splits out -- only its entry takes mb_bits.
+        if (primitive == "triangle") {
+            auto [r, rTs, lids, dist, med] = rasterize_to_pixels_triangle_fwd(
+                engine().cur_num_splats,
+                in_splats, engine().fwd.splats_s, engine().fwd.gaussian_ids,
+                engine().camera.viewmats, engine().camera.intrins,
+                engine().camera.model_str,
+                engine().camera.distortion_str, engine().camera.dist_coeffs,
+                engine().fwd.aabb,
+                (uint32_t)engine().camera.width,
+                (uint32_t)engine().camera.height,
+                tile_offsets, flatten_ids, engine().fwd.macro_log2,
+                dist_type, output_median, output_depth, score, mb_bits);
+            renders = r; render_Ts = rTs; last_ids = lids; render_median = med;
+            distortions = dist;
+        } else {
+            auto fn = primitive == "2dgs"   ? rasterize_to_pixels_2dgs_fwd
+                    : output_normal         ? rasterize_to_pixels_3dgut_normal_fwd
+                                            : rasterize_to_pixels_3dgut_fwd;
+            auto [r, rTs, lids, dist, med] = fn(
+                engine().cur_num_splats,
+                in_splats, engine().fwd.splats_s, engine().fwd.gaussian_ids,
+                engine().camera.viewmats, engine().camera.intrins,
+                engine().camera.model_str,
+                engine().camera.distortion_str, engine().camera.dist_coeffs,
+                engine().fwd.aabb,
+                (uint32_t)engine().camera.width, (uint32_t)engine().camera.height,
+                tile_offsets, flatten_ids, engine().fwd.macro_log2,
+                dist_type, output_median, output_depth, score);
+            renders = r; render_Ts = rTs; last_ids = lids; render_median = med;
+            distortions = dist;
+        }
     }
 
     engine().fwd.renders = renders;

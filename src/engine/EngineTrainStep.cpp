@@ -2,6 +2,7 @@
 // loss/bwd + bilagrid forward/optim + ppisp forward/optim + splat optim + densify.
 
 #include "engine/Engine.h"
+#include "engine/TriangleKernels.h"
 
 #include <chrono>
 #include "engine/EngineInternal.h"
@@ -191,10 +192,19 @@ static std::map<std::string, float> _engine_step_fwd_bwd_only(
     engine().learned_score.power = cfg.loss.loss_map_power * cfg.densify.score_power;
 
     engine().fwd.kernel_cut = cfg.loss.raster_kernel_cut;
+    // QUAL-5 C2: the triangle visibility accumulator; empty when the
+    // backend has no signal, which the rasterizer reads as "off".
+    if (primitive == "triangle" && engine().optim.mb_bits.size() == 0 &&
+        rasterize_triangle_fwd_has_max_blending()) {
+        engine().optim.mb_bits.resize(PoolSlot::EngMbBits,
+                                      engine().max_num_splats);
+        engine().optim.mb_bits.zero();
+    }
     {
         SplatStageTimer stage_timer;
         forward_3dgs(primitive, sh_degree, packed, /*output_median=*/false,
-                     (int)render.dist_type, render.normal);
+                     (int)render.dist_type, render.normal, /*sb_lobes=*/-1,
+                     engine().optim.mb_bits);
     }
     _engine_step_image_stages(bilagrid_cam_indices);
     _engine_calib_warp_before_loss(step, skip_tiles);

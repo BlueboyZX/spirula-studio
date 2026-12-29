@@ -92,6 +92,7 @@ struct RasterFwdTriangleParams {
     float* dist_normal;
     float* out_median;
     RasterScoreIO* score_io;  // kOutputScore only
+    uint* out_max_blending;   // QUAL-5 C2: [N] peak-vis bits, or null
     uint32_t I;
     uint32_t N;
     uint32_t n_isects;
@@ -291,6 +292,12 @@ void rasterize_fwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
 
             if (next_T > 1e-4f) {
                 float vis = alpha * T;
+                if (!is_null(p.out_max_blending)) {
+                    // QUAL-5 C2: the reference's atomicMax target; vis >= 0
+                    // so uint bit order == float order.
+                    uint wi_mb = uint(p.flatten_ids[uint(batch_start) + t]) % p.N;
+                    InterlockedMax(p.out_max_blending[wi_mb], asuint(vis));
+                }
                 float acc_depth = color_depth;
                 if (kDistType != 0)
                     acc_depth = log(max(color_depth, DEPTH_DIST_EPS));

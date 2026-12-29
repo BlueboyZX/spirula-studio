@@ -127,6 +127,7 @@ void append_point_seeds(SeedSplats& s, const ColmapPoints3D& pts,
 struct RunState {
     float train_frame_scale = 1.0f;
     int   steps_per_epoch = 1;   // optimizer steps per pass over the train set
+    int64_t train_cameras = 0;   // dataset train cameras; QUAL-5 C2 epoch gate
     bool  splat_linear = false;
     // Resolved against the dataset's lenses when the flag is unset; see
     // TrainerCore.cpp.

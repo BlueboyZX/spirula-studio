@@ -855,6 +855,9 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     cfg.densify.max_screen_size               = c.max_screen_size;
     cfg.densify.max_screen_size_clip_hardness = c.max_screen_size_clip_hardness;
     cfg.densify.clip_screen_size_at_refine    = c.max_screen_size_penalty > 0.0f;
+    // QUAL-5 C2: the epoch gate counts dataset cameras, triangle only.
+    cfg.densify.n_train_cameras =
+        (c.primitive == "triangle") ? st.train_cameras : 0;
     cfg.densify.max_world_size                = c.max_world_size * alpha;
     cfg.densify.noise_lr                      = c.noise_lr;
     cfg.densify.noise_lr_final                = c.noise_lr_final;
@@ -2033,6 +2036,7 @@ void TrainerSession::setup_engine_steps() {
     st = RunState{};
     st.train_frame_scale = ds.train_frame_scale;
     st.steps_per_epoch   = _batches_per_epoch;
+    st.train_cameras     = num_train;
     if (!resolution_steps.empty() && cfg.progressive_splat_budget) {
         // Per stage on the requested switches, then moved to the epoch boundaries the
         // stages really start at; stages that land together keep the later value.

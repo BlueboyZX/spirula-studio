@@ -20,12 +20,12 @@ struct RasterFwdTriangleParams {
     uint64_t tile_offsets, flatten_ids;
     uint64_t out_rgb, out_depth, out_normal, out_T, out_last_ids;
     uint64_t dist_rgb, dist_depth, dist_normal, out_median;
-    uint64_t score_io;
+    uint64_t score_io, out_max_blending;
     uint32_t I, N, n_isects, width, height, tile_width, tile_height,
         macro_log2;
     uint32_t out_depth_on, h_stride, c_stride, _pad0;
 };
-static_assert(sizeof(RasterFwdTriangleParams) == 22 * 8 + 12 * 4,
+static_assert(sizeof(RasterFwdTriangleParams) == 23 * 8 + 12 * 4,
               "params layout must match the slang struct");
 
 // Mirrors RasterScoreIO in shaders/rasterize_fwd.slang (duplicated, not
@@ -136,7 +136,8 @@ std::tuple<
     DistortionType dist_type,
     bool output_median,
     bool output_depth,
-    SplatScoreRender score
+    SplatScoreRender score,
+    const DeviceVector<float>& max_blending_bits
 ) {
     const vkk::CamDistSpec cd = vkk::cam_dist_spec(camera_model, distortion,
                                                    false);
@@ -190,6 +191,9 @@ std::tuple<
     p.dist_normal = (uint64_t)std::get<2>(o.distortions).data_ptr();
     p.out_median = (uint64_t)o.render_median.data_ptr();
     p.score_io = score_io(score, gaussian_ids, num_splats);
+    // QUAL-5 C2: null when the caller leaves the accumulator off.
+    p.out_max_blending = max_blending_bits.data_ptr()
+        ? (uint64_t)max_blending_bits.data_ptr() : 0;
     p.I = (uint32_t)batch;
     // Triangle is non-packed only: gaussian_ids stays empty and the world
     // index is the flatten id modulo N (the eval3d convention).
@@ -217,3 +221,5 @@ std::tuple<
     return std::make_tuple(o.renders, o.render_Ts, o.last_ids, o.distortions,
                            o.render_median);
 }
+
+bool rasterize_triangle_fwd_has_max_blending() { return true; }

@@ -243,6 +243,10 @@ static void test_screen_clip() {
     CHECK(std::fabs(tri_screen_radius(dx, dy, 500.0f, 500.0f, 1920.0f,
                                       1080.0f) - 0.1f) < 0.002f,
           "aabb16: decoded extents feed the radius formula");
+    CHECK(triangle_densify::tri_mb_prune(0.004f, 0.005f) &&
+              !triangle_densify::tri_mb_prune(0.006f, 0.005f) &&
+              !triangle_densify::tri_mb_prune(std::nanf(""), 0.005f),
+          "mb prune: below marks, NaN never marks");
 }
 
 int main() {
