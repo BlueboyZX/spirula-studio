@@ -356,6 +356,26 @@ static void speed_options() {
               cfg.refine_every == kMinRefineEvery && cfg.growth_factor > 1.15f,
           "speed: hand-set bundle fields survive the triangle exemption");
 
+    // QUAL-5 C5: the triangle densify schedule grows to the end of the run
+    // (ref opaque.py:29-30: refine_stop_iter=30000, refine_stop_num_iter=0);
+    // the 3DGS stop defaults (14000/2500) stay untouched.
+    cfg = TrainConfig();
+    cfg.primitive = "triangle";
+    train_resolve_macros(cfg, {});
+    check(cfg.refine_stop_iter == cfg.num_iterations &&
+              cfg.refine_stop_num_iter == 0,
+          "schedule: triangle densify grows to the end of the run");
+    cfg = TrainConfig();
+    cfg.primitive = "triangle";
+    cfg.refine_stop_iter = 5000;
+    train_resolve_macros(cfg, {"refine_stop_iter"});
+    check(cfg.refine_stop_iter == 5000 && cfg.refine_stop_num_iter == 0,
+          "schedule: hand-passed refine_stop_iter survives the triangle override");
+    cfg = TrainConfig();
+    train_resolve_macros(cfg, {});
+    check(cfg.refine_stop_iter == 14000 && cfg.refine_stop_num_iter == 2500,
+          "schedule: 3DGS keeps its refine stop defaults");
+
     // The GUI resolves again from the config as it stood before any level.
     TrainConfig base;
     train_apply_preset(base, "synthetic");
