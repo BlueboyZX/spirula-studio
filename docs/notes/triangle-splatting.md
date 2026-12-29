@@ -494,6 +494,79 @@ within noise, 6.7x cost) leaves ≈ 4.29 / 4.13. The recipe is no longer the
 binding constraint at this budget; the opacity-parameterization workstream
 (QUAL-3, gated on this card) is the next lever.
 
+### Opacity parameterization: sigmoid reparameterization (QUAL-3, phase 2b)
+
+The residual's co-primary suspect (QUAL-1 action #3): the reference learns a
+**raw logit** per splat and renders `floor + (1−floor)·sigmoid(logit)`
+(`opaque.py:57-59`, applied at forward time in `model.py:999-1001`); the
+native port learned **linear opacity** directly in `hardness.x` (TS-5c
+deviation 1, the affine floor lift — chosen because no sigmoid
+reparameterization existed in the native feed then). QUAL-3 ports the
+reference curve. Design decisions (round log, 2026-12-29):
+
+- **Where the sigmoid lives: the TS-5c feed hook (device write-back), not
+  the kernel.** `engine_anneal_feed_step` already owns the per-step floor
+  remap, the shadow bookkeeping ("no compounding"), resume re-init, and the
+  densify carry; the port swaps its affine map for
+  `col ← floor + (1−floor)·σ(raw)`. The kernel-side alternative (logit in
+  `hardness.x`, map inside `evaluate_alpha_opaque_triangle` so Slang autodiff
+  derives the σ′ VJP) would need a new per-step floor uniform through the
+  triangle launchers + CUDA codegen regen + parity/FD signature changes — a
+  kernel API change this card does not carry. The feed hook reaches the
+  identical functional map with zero shader/codegen surface.
+- **Documented deviation vs the reference autograd.** Adam's moments live on
+  the mapped column; the feed transfers Adam's column-space delta into the
+  logit shadow (`raw += col_adam − written`, the TS-5c identity, unchanged).
+  The reference scales Adam's gradient by `(1−floor)·σ′(x)` before
+  normalization. Adam's scale-invariance plus the sigmoid's soft saturation
+  preserve the parameterization's qualitative effect — opacity motion
+  proportional to σ′ near the 0.9999 floor, so saturated splats self-stabilize
+  instead of being pushed linearly past it. The 30k receipt adjudicates
+  sufficiency.
+- **Column semantics.** `hardness.x` (device column, shader input, checkpoint
+  column, splat-PLY export) stays the **mapped** opacity when annealing is
+  on — render-correct everywhere, shader untouched, FD/parity magnitudes
+  unchanged by construction. The **logit** is the persistent learned
+  parameter, held in the anneal shadow. Anneal off: unchanged TS-5 linear
+  behavior (byte-preservation discipline).
+- **Checkpoint format.** Saved files keep the mapped (linear-range) column —
+  `.npy` slot dumps and `splat.ply` exports are format-identical to before.
+  The parameterization is recorded in `state.json`:
+  `triangle_opacity_format: "sigmoid_v1"` (anneal-on triangle run) /
+  `"linear_v1"` (anneal-off triangle run), plus `triangle_anneal_floor`
+  (the floor at save time). Resume under `sigmoid_v1` recovers the logit
+  exactly where invertible: `raw = σ⁻¹((col − floor_save)/(1 − floor_save))`,
+  clamped at the float32 domain edge (splat opacity within ~1e-7 of the floor
+  or of 1 — invisible by construction); the column needs no rewrite (already
+  render-correct), and the first live feed re-derives it under the live
+  floor. Triangle checkpoints **without** the marker (pre-port, affine era)
+  fail loudly on load — never silently misread; migration = re-run (campaign
+  checkpoints are reproducible).
+- **Shadow mechanics.** The shadow grows-only and gains an init flag: a row
+  the feed sees for the first time (densify tail, resume) recovers its logit
+  from the column via the same σ⁻¹ rule instead of the affine-era
+  "treat the column as raw" identity; seeded/carried rows keep the delta
+  identity. `engine_anneal_shadow_carry` copies the flag with the pairs.
+- **Seeding.** `engine_seed_triangle_attrs` keeps its linear-target API
+  (default 0.1): the column starts at the linear target as before, and the
+  first feed recovers `raw = σ⁻¹(target)` — the starting column is
+  byte-identical to the affine-era seed (floor 0 pre-warmup), with the logit
+  parameterization given its natural starting point. The call records
+  whether the run is sigmoid-parameterized (checkpoint marker).
+- **Densify gate.** The noise gate's probability quantity becomes the exact
+  reference `_get_probs` value — bare `σ(logit) = (col − floor)/(1 − floor)`
+  under the sigmoid parameterization (no second sigmoid); anneal-off keeps
+  the TS-5b `σ(col)` behavior. Relocate masks keep comparing the **mapped**
+  column against the prune/floater thresholds, exactly as the reference
+  compares `map_opacities` — the sigmoid changes the raw distribution, not
+  the mask input semantics (QUAL-1 action #3 audit: no anneal-floor ×
+  kill-mask interaction; the mapped column is now strictly bounded in
+  `(floor, 1)` where the affine raw could exceed 1 — no new dead zone, since
+  late-run col ≥ floor → 0.9999 clears both prune thresholds as before).
+- **Gradient receipts.** No shader change → no codegen regen; `triangle_grad_test`
+  and the parity fixtures re-run unchanged (the FD harness tests the device
+  VJPs, which the feed-hook placement leaves untouched).
+
 ## Export & mesh wiring (answering issue #7)
 
 Issue #7's objection was that a *disconnected soup* is not useful. The answer
