@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <limits>
 #include <memory>
 #include <new>
@@ -54,6 +55,15 @@ static std::string _build_state_json(EngineState& s, int step, bool full) {
     j << "  \"quant_eps\": 1e-15,\n";
     j << "  \"step\": " << step << ",\n";
     j << "  \"primitive\": \"" << s.primitive << "\",\n";
+    if (s.primitive == "triangle") {
+        // QUAL-3: parameterization record + save-time floor; sigmoid_v1
+        // resumes invert the column under it; marker-less triangle
+        // checkpoints are rejected on load.
+        j << "  \"triangle_opacity_format\": \""
+          << engine_checkpoint_triangle_opacity_format() << "\",\n";
+        j << "  \"triangle_anneal_floor\": " << std::setprecision(9)
+          << engine_anneal_last_floor() << ",\n";
+    }
     j << "  \"cur_num_splats\": " << s.cur_num_splats << ",\n";
     j << "  \"max_num_splats\": " << s.max_num_splats << ",\n";
     j << "  \"num_sh\": " << s.num_sh << ",\n";
@@ -379,8 +389,9 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
             if (hardness && ch)
                 valid = valid && std::isfinite(hardness[i].x) && std::isfinite(hardness[i].y) &&
                     finite3(ch[i * 2]) && finite3(ch[i * 2 + 1]);
-            // Triangle opacity is linear (hardness.x), so the logit floor is
-            // a Gaussian rule; triangles filter on finiteness alone.
+            // Triangle column = MAPPED opacity (QUAL-3 record in state.json),
+            // linear range under either parameterization: the Gaussian logit
+            // floor stays 3dgs-only; triangles filter on finiteness alone.
             if (valid && (hardness != nullptr || opacity[i] >= -5.5373f) &&
                 std::max({scales[i].x, scales[i].y, scales[i].z}) > -40.0f)
                 indices[rows++] = i;
@@ -669,6 +680,30 @@ int engine_load_checkpoint(std::string input_dir, bool restore_projective_depth)
                 + std::to_string(info.data_bytes) + " vs slot " + std::to_string(nbytes));
 
         ckpt::read_into_device(in, info.data_offset, ptr, nbytes, host_stage);
+    }
+
+    // QUAL-3 format gate: the marker says what the column means; a
+    // marker-less (pre-parameterization) triangle checkpoint fails loudly
+    // instead of being silently misread under the sigmoid inverse.
+    if (s.primitive == "triangle") {
+        const auto* fmt = state.find("triangle_opacity_format");
+        const std::string marker = fmt ? fmt->as_string() : std::string();
+        if (marker == "sigmoid_v1") {
+            if (!s.world.hardness.data_ptr())
+                throw std::runtime_error(
+                    "engine_load_checkpoint: triangle checkpoint (sigmoid_v1) "
+                    "but no hardness slot allocated");
+            const auto* flr = state.find("triangle_anneal_floor");
+            const float f_save = (flr && flr->type == JsonValue::Type::Number)
+                                   ? (float)flr->num : 0.0f;
+            engine_anneal_shadow_resume(cur_n, f_save);
+        } else if (marker != "linear_v1") {
+            throw std::runtime_error(
+                "engine_load_checkpoint: triangle checkpoint without a "
+                "triangle_opacity_format marker (pre-parameterization format): "
+                "the hardness column cannot be safely re-read -- re-run from "
+                "scratch or convert the file deliberately");
+        }
     }
 
     backend::device_synchronize();

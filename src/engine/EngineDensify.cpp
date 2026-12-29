@@ -347,9 +347,12 @@ static void _tri_noise_step(int step, const DensifyConfig& cfg) {
     for (int64_t i = 0; i < n; ++i) {
         const float hx = hard[(size_t)i].x;
         if (!std::isfinite(hx)) continue;
-        // Exact inverse of the feed's affine map (anneal off: floor 0).
-        const float raw = f < 1.0f ? (hx - f) / (1.0f - f) : hx;
-        const float opac = 1.0f / (1.0f + std::exp(-raw));
+        // Probability quantity = the reference's bare sigmoid of the learned
+        // value: under QUAL-3 (col - floor)/(1 - floor) IS sigma(logit);
+        // anneal off keeps the TS-5b sigma(col).
+        const float opac = cfg.triangle_anneal_on
+            ? (f < 1.0f ? (hx - f) / (1.0f - f) : hx)
+            : 1.0f / (1.0f + std::exp(-hx));
         const float gate = 1.0f / (1.0f + std::exp(-k * ((1.0f - opac) - x0)));
         if (gate >= kTriNoiseGateSkip) {
             passers.push_back(i);

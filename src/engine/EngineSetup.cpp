@@ -5,14 +5,31 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 
+#include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
 
-// TS-5c anneal shadow: the raw learned opacity column and the mapped value
-// last written back. Seeding resets them; a resume re-initializes raw from
-// the stored row on the first feed after the checkpoint load.
+// TS-5c anneal shadow (QUAL-3): per-row raw logit, last written mapped value,
+// and init flag; plus the seed's parameterization record and the feed's last
+// floor (checkpoint plumbing). Rows met first recover via sigma-inverse.
 static std::vector<float> s_anneal_raw;
 static std::vector<float> s_anneal_written;
+static std::vector<uint8_t> s_anneal_init;
+static bool s_anneal_param_sigmoid = false;
+static float s_anneal_last_floor = 0.0f;
+
+// Numerically stable sigmoid and its clamped inverse. The inverse's clamp at
+// the float32 domain edge (|logit| <= ~16.1) only touches splats whose mapped
+// opacity sits within ~1e-7 of the floor or of 1 -- invisible by construction.
+static float _tri_sigmoid(float x) {
+    return x >= 0.0f ? 1.0f / (1.0f + std::exp(-x))
+                     : std::exp(x) / (1.0f + std::exp(x));
+}
+static float _tri_inv_sigmoid(float p) {
+    p = p < 1e-7f ? 1e-7f : (p > 1.0f - 1e-7f ? 1.0f - 1e-7f : p);
+    return std::log(p / (1.0f - p));
+}
 
 
 void set_data_3dgs(
@@ -69,10 +86,11 @@ void set_data_3dgs(
 }
 
 
-// TS-5 triangle: allocate + seed hardness [N, 2] and ch_coeffs [N, 2, 3].
-// hardness.x is the base opacity the shader reads directly (no sigmoid);
-// ch_coeffs start at zero so both vertices share the DC colour.
-void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness) {
+// TS-5 triangle: allocate + seed hardness [N, 2] + ch_coeffs [N, 2, 3]. The
+// column starts at the linear target; QUAL-3: `sigmoid_param` records the run's
+// parameterization (checkpoint marker); the first feed recovers the logit.
+void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness,
+                                bool sigmoid_param) {
     auto& w = engine().world;
     const int64_t N = engine().max_num_splats;
     if (N <= 0)
@@ -85,12 +103,15 @@ void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness) {
     w.ch_coeffs.zero();
     s_anneal_raw.clear();
     s_anneal_written.clear();
+    s_anneal_init.clear();
+    s_anneal_param_sigmoid = sigmoid_param;
+    s_anneal_last_floor = 0.0f;
 }
 
 
-// TS-5c annealing feed: map the world row's opacity column through this
-// step's floor (the raw learned value tracked host-side so the map does not
-// compound) and own the edge-hardness column (opaque.py, model.py:994-1003).
+// TS-5c annealing feed, QUAL-3: map the row's opacity through this step's
+// floor -- floor + (1-floor)*sigmoid(raw logit) (opaque.py:57-59) -- and own
+// hardness.y. The shadow tracks the logit so the map does not compound.
 void engine_anneal_feed_step(const AnnealConfig& cfg) {
     auto& w = engine().world;
     if (w.hardness.data_ptr() == nullptr) return;
@@ -99,23 +120,32 @@ void engine_anneal_feed_step(const AnnealConfig& cfg) {
     std::vector<float2> h((size_t)N);
     backend::memcpy_sync(h.data(), w.hardness.data_ptr(),
                          (size_t)N * sizeof(float2), backend::MemcpyKind::DeviceToHost);
-    // Resize-preserving (TS-5b): densify grows N between feeds; new rows
-    // start 0/0, so the feed reads their carried device value as the raw
-    // delta -- the identity engine_anneal_shadow_carry is built for.
-    if (s_anneal_raw.size() < (size_t)N) {
+    // Resize-preserving (TS-5b): densify grows N between feeds; the shadow
+    // grows-only (seeding/carry keep it >= cur), and rows it has not seen
+    // take the recovery branch below.
+    if ((int64_t)s_anneal_raw.size() < N) {
         s_anneal_raw.resize((size_t)N, 0.0f);
         s_anneal_written.resize((size_t)N, 0.0f);
-    } else if (s_anneal_raw.size() > (size_t)N) {
-        s_anneal_raw.resize((size_t)N);
-        s_anneal_written.resize((size_t)N);
+        s_anneal_init.resize((size_t)N, 0);
     }
     const float f = cfg.opacity_floor;
+    s_anneal_last_floor = f;
     for (int64_t i = 0; i < N; ++i) {
         float2& r = h[(size_t)i];
-        // raw += Adam's update since the last write-back (the device held
-        // exactly what we wrote), then re-map: floor + (1 - floor) * raw.
-        s_anneal_raw[(size_t)i] += r.x - s_anneal_written[(size_t)i];
-        const float mapped = f + (1.0f - f) * s_anneal_raw[(size_t)i];
+        if (!s_anneal_init[(size_t)i]) {
+            // First sighting: the device column holds the mapped opacity
+            // (carried by densify or seeded); invert it under this step's
+            // floor to recover the logit.
+            s_anneal_raw[(size_t)i] =
+                _tri_inv_sigmoid(f < 1.0f ? (r.x - f) / (1.0f - f) : r.x);
+            s_anneal_written[(size_t)i] = r.x;
+            s_anneal_init[(size_t)i] = 1;
+        } else {
+            // raw += Adam's update since the last write-back (the device held
+            // exactly what we wrote), then re-map through the sigmoid.
+            s_anneal_raw[(size_t)i] += r.x - s_anneal_written[(size_t)i];
+        }
+        const float mapped = f + (1.0f - f) * _tri_sigmoid(s_anneal_raw[(size_t)i]);
         r.x = mapped;
         s_anneal_written[(size_t)i] = mapped;
         r.y = cfg.hardness;   // the schedule owns the edge-hardness column
@@ -126,13 +156,14 @@ void engine_anneal_feed_step(const AnnealConfig& cfg) {
 
 
 // TS-5b shadow handoff: rewritten rows (corner children, new tail) take the
-// geometry's parent's raw/written state, so the feed's "raw += device -
+// geometry's parent's raw/written/init state, so the feed's "raw += device -
 // written" identity survives the rewrite. Grows the shadow to `new_n`.
 void engine_anneal_shadow_carry(int64_t new_n, const int64_t* dst_rows,
                                 const int64_t* src_rows, int64_t count) {
     if (new_n > (int64_t)s_anneal_raw.size()) {
         s_anneal_raw.resize((size_t)new_n, 0.0f);
         s_anneal_written.resize((size_t)new_n, 0.0f);
+        s_anneal_init.resize((size_t)new_n, 0);
     }
     for (int64_t i = 0; i < count; ++i) {
         const int64_t d = dst_rows[i], s = src_rows[i];
@@ -140,7 +171,41 @@ void engine_anneal_shadow_carry(int64_t new_n, const int64_t* dst_rows,
         if (s < 0 || s >= (int64_t)s_anneal_raw.size()) continue;
         s_anneal_raw[(size_t)d] = s_anneal_raw[(size_t)s];
         s_anneal_written[(size_t)d] = s_anneal_written[(size_t)s];
+        s_anneal_init[(size_t)d] = s_anneal_init[(size_t)s];
     }
+}
+
+
+// QUAL-3 checkpoint plumbing: format marker + last floor + resume recovery
+// (invert the loaded column under the saved floor into the shadow logits).
+// Design: docs/notes/triangle-splatting.md (QUAL-3 section).
+const char* engine_checkpoint_triangle_opacity_format() {
+    return s_anneal_param_sigmoid ? "sigmoid_v1" : "linear_v1";
+}
+
+float engine_anneal_last_floor() {
+    return s_anneal_last_floor;
+}
+
+void engine_anneal_shadow_resume(int64_t n, float floor_at_save) {
+    auto& w = engine().world;
+    if (n <= 0 || w.hardness.data_ptr() == nullptr) return;
+    if ((int64_t)s_anneal_raw.size() < n) {
+        s_anneal_raw.resize((size_t)n, 0.0f);
+        s_anneal_written.resize((size_t)n, 0.0f);
+        s_anneal_init.resize((size_t)n, 0);
+    }
+    std::vector<float2> h((size_t)n);
+    backend::memcpy_sync(h.data(), w.hardness.data_ptr(),
+                         (size_t)n * sizeof(float2), backend::MemcpyKind::DeviceToHost);
+    const float f = floor_at_save;
+    for (int64_t i = 0; i < n; ++i) {
+        s_anneal_raw[(size_t)i] =
+            _tri_inv_sigmoid(f < 1.0f ? (h[(size_t)i].x - f) / (1.0f - f) : h[(size_t)i].x);
+        s_anneal_written[(size_t)i] = h[(size_t)i].x;
+        s_anneal_init[(size_t)i] = 1;
+    }
+    s_anneal_last_floor = f;
 }
 
 

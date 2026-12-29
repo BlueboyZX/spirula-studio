@@ -1912,12 +1912,12 @@ void TrainerSession::setup_engine_steps() {
                   tv(seed.features_dc, 3),
                   BufferView<3>(seed.features_sh.data(), 4, {cap, K, 3}),
                   cfg.sb_lobes);
-    // TS-5 triangle: seed hardness.x (base opacity, read directly -- no sigmoid)
-    // and ch_coeffs. opacity_init here is the raw opacity, not the logit the
-    // 3dgs path stores. See engine_seed_triangle_attrs.
+    // TS-5 triangle: seed the hardness column + ch_coeffs. QUAL-3: anneal on
+    // trains the logit parameterization; the first feed recovers
+    // sigma-inverse(target) from the column (triangle-splatting notes).
     if (cfg.primitive == "triangle") {
         const float opacity_init = cfg.opacity_init.value_or(0.1f);
-        engine_seed_triangle_attrs(opacity_init, 0.99f);
+        engine_seed_triangle_attrs(opacity_init, 0.99f, cfg.anneal_enable);
     }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
