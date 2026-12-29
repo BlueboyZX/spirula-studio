@@ -208,25 +208,27 @@ __global__ void projection_triangle_fwd_kernel(
         }
     }
 
-    // SH -> base rgb (the rasterizer lerps per-vertex ch offsets onto this).
-    // Same evaluation path as the Gaussian projection forward (view_color).
+    // braw = raw SH + 0.5, unclamped (QUAL-5 C4, mirrors the Vulkan
+    // projection): the rasterizer adds per-vertex ch offsets and clamps
+    // once -- max(braw +/- ch, 0) is the reference colormap(color + ch).
     float3 rgb = make_float3(0.0f, 0.0f, 0.0f);
     if (ok) {
         const ShQuantAddr sha = sh_quant_addr(num_sh_buffer, sh_bounds_stride);
         if constexpr (VALUE_BITS == 8)
-            rgb = SlangHarmonics::row_to_color_q8(
+            rgb = SlangHarmonics::row_to_color_raw_q8(
                 (int)sh_degree, (int)sb_lobes, (int)sb_base, mean, R, t, dc,
                 (uchar *)sh_value_packed, (float2 *)sh_value_bounds,
                 sha.base(gid), sha.bounds_stride, sha.pair_pitch);
         else if constexpr (VALUE_BITS == 16)
-            rgb = SlangHarmonics::row_to_color_q16(
+            rgb = SlangHarmonics::row_to_color_raw_q16(
                 (int)sh_degree, (int)sb_lobes, (int)sb_base, mean, R, t, dc,
                 (ushort *)sh_value_packed, (float2 *)sh_value_bounds,
                 sha.base(gid), sha.bounds_stride, sha.pair_pitch);
         else
-            rgb = SlangHarmonics::row_to_color(
+            rgb = SlangHarmonics::row_to_color_raw(
                 (int)sh_degree, (int)sb_lobes, (int)sb_base, mean, R, t, dc,
                 (float3 *)(features_sh + (int64_t)gid * sh_stride));
+        rgb = rgb + make_float3(0.5f, 0.5f, 0.5f);
     }
 
     // Store: clamp, degenerate cull, 16-bit AABB encode (projection_fwd

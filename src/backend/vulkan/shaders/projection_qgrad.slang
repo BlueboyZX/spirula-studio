@@ -220,7 +220,7 @@ void _qg_camera_loop<let cam : CameraModelType, D : ICameraDistortion>(
             float v_so = scrg_opac(v_row);
             float3 v_rgb = scrg_rgb(v_row);
             pb_vjp_3dgut<cam, D>(s, c, p.width, p.height, v_ss, v_so, g);
-            pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, g);
+            pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, 1, g);
         } else {
             float* v_row = scr2_row(p.vs_screen, idx);
             float2 v_xy = scr2_xy(v_row);
@@ -230,7 +230,7 @@ void _qg_camera_loop<let cam : CameraModelType, D : ICameraDistortion>(
             float3 v_rgb = scr2_rgb(v_row);
             pb_vjp_2d<cam, D>(s, c, p.width, p.height, v_xy, v_depth, v_conic,
                               v_opac, g);
-            pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, g);
+            pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, 1, g);
         }
     }
 }

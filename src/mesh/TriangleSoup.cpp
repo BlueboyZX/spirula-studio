@@ -81,12 +81,13 @@ MeshData triangle_soup_to_mesh(const float* means, const float* quats,
         V3 n = {e0[1] * e1[2] - e0[2] * e1[1], e0[2] * e1[0] - e0[0] * e1[2], e0[0] * e1[1] - e0[1] * e1[0]};
         const float ln = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
         if (ln > 0.0f) { n[0] /= ln; n[1] /= ln; n[2] /= ln; }
-        // The three vertex colours: the ch offsets ride on the colormapped
-        // base, clamped like the rasterizer's (rasterize_fwd_triangle.slang).
+        // The three vertex colours (QUAL-5 C4): ch rides on braw = raw + 0.5
+        // unclamped; the single clamp IS the reference colormap
+        // (eval3d.slang:116-119), mirroring rasterize_fwd_triangle.slang.
         const float s75 = std::sqrt(0.75f);
         V3 rgbs[3];
         for (int c = 0; c < 3; c++) {
-            const float base = std::max(0.28209479177387814f * d[c] + 0.5f, 0.0f);
+            const float base = 0.28209479177387814f * d[c] + 0.5f;
             rgbs[0][c] = std::max(base + ch[c], 0.0f);
             rgbs[1][c] = std::max(base - 0.5f * ch[c] + s75 * ch[3 + c], 0.0f);
             rgbs[2][c] = std::max(base - 0.5f * ch[c] - s75 * ch[3 + c], 0.0f);

@@ -106,7 +106,7 @@ void _pb_run_3dgs<let cam : CameraModelType, D : ICameraDistortion>(
     row.base = sh_addr_base(a, gid);
     row.bounds_stride = a.bounds_stride;
     row.pair_pitch = a.pair_pitch;
-    pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, g);
+    pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, 1, g);
 
     pb_add3(p.vw_means + 3 * gid, g.v_mean);
     pb_add4(p.vw_quats + 4 * gid, g.v_quat);
@@ -211,7 +211,7 @@ void _pb_run_3dgut<let cam : CameraModelType, D : ICameraDistortion>(
     row.base = sh_addr_base(a, gid);
     row.bounds_stride = a.bounds_stride;
     row.pair_pitch = a.pair_pitch;
-    pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, g);
+    pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, 1, g);
 
     pb_add3(p.vw_means + 3 * gid, g.v_mean);
     pb_add4(p.vw_quats + 4 * gid, g.v_quat);

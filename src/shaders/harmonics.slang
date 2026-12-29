@@ -2591,6 +2591,29 @@ _DECL_ROW_VJP(atomic, 2)
 _DECL_ROW_Q(8, uint8_t)
 _DECL_ROW_Q(16, uint16_t)
 #undef _DECL_ROW_Q
+
+// QUAL-5 C4: row evaluation WITHOUT the +0.5 colormap clamp -- the triangle
+// pipeline stores braw = raw + 0.5 in SCRT and clamps per-vertex after the
+// ch offsets (ref eval3d.slang:116-119). 3DGS keeps row_to_color's clamp.
+[CudaDeviceExport]
+float3 row_to_color_raw(int degree, int lobes, int sb_base, float3 mean, float3x3 R, float3 t, float3 coeff_dc, _ROW_F32_ARGS) {
+    ColorRowF32 row = { coeffs };
+    float3 viewdir = mean_viewmat_to_unnormalized_viewdir(mean, R, t);
+    return sh_coeffs_to_color(degree, viewdir, coeff_dc, coeffs)
+         + _sb_lobes_color(lobes, sb_base, mean, R, t, row);
+}
+
+#define _DECL_ROW_RAW_Q(qbits, dtype) \
+    [CudaDeviceExport] \
+    float3 row_to_color_raw_q##qbits(int degree, int lobes, int sb_base, float3 mean, float3x3 R, float3 t, float3 coeff_dc, _ROW_Q_ARGS(dtype)) { \
+        ColorRowQ##qbits row = { packed, bounds, base, bounds_stride, pair_pitch }; \
+        float3 viewdir = mean_viewmat_to_unnormalized_viewdir(mean, R, t); \
+        return sh_coeffs_to_color_q##qbits(degree, viewdir, coeff_dc, packed, bounds, base, bounds_stride, pair_pitch) \
+             + _sb_lobes_color(lobes, sb_base, mean, R, t, row); \
+    }
+_DECL_ROW_RAW_Q(8, uint8_t)
+_DECL_ROW_RAW_Q(16, uint16_t)
+#undef _DECL_ROW_RAW_Q
 #undef _ROW_F32_ARGS
 #undef _ROW_Q_ARGS
 #undef _ROW_VJP_ARGS

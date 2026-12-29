@@ -78,7 +78,8 @@ Tri one(const float* mean, const float* quat, const float* scale,
     t.normal = {{n.x, n.y, n.z}};
     const float s75 = std::sqrt(0.75f);
     for (int c = 0; c < 3; c++) {
-        const float base = std::max(0.2820947917738781f * dc[c] + 0.5f, 0.0f);
+        // QUAL-5 C4: braw = raw + 0.5 unclamped; single clamp after ch.
+        const float base = 0.2820947917738781f * dc[c] + 0.5f;
         const float rgbs[3] = {std::max(base + ch[c], 0.0f),
                                std::max(base - 0.5f * ch[c] + s75 * ch[3 + c], 0.0f),
                                std::max(base - 0.5f * ch[c] - s75 * ch[3 + c], 0.0f)};

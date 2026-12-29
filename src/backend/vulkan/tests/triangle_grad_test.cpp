@@ -223,13 +223,13 @@ TriEval<T> eval_tri(const T* p, const double* q) {
     }
     e.alpha = a;
 
-    // The degree-0 colour map and the frag's rgbs clamps.
+    // Degree-0 colormap and frag rgbs clamping. QUAL-5 C4: SCRT carries
+    // braw = raw + 0.5 unclamped, so the rgbs clamps alone ARE the
+    // reference colormap(color + ch) -- no projection-side clamp here.
     const T C0 = T(0.2820947917738781);
     const V3<T> dc = {p[12], p[13], p[14]};
-    const V3<T> braw = {C0 * dc[0] + T(0.5), C0 * dc[1] + T(0.5),
+    const V3<T> base = {C0 * dc[0] + T(0.5), C0 * dc[1] + T(0.5),
                         C0 * dc[2] + T(0.5)};
-    const V3<T> base = {dmax(braw[0], T(0)), dmax(braw[1], T(0)),
-                        dmax(braw[2], T(0))};
     const V3<T> ch0 = {p[15], p[16], p[17]};
     const V3<T> ch1 = {p[18], p[19], p[20]};
     auto clamp3 = [&](V3<T> x, int bit) {
