@@ -364,10 +364,19 @@ as GPU image caching. It runs without a GPU on either backend.
 | the primitive config choices or the GUI primitive lists | `train_config_test`; the five-entry lists and `spirula train --help` |
 | anything | one short training run per backend on a public scene |
 
-### Pre-existing failures and measured states (recorded 2026-12-28)
+### Pre-existing failures and measured states (recorded 2026-12-28; re-verified 2026-12-29 at QUAL-3)
 
 Recorded so a later change is not blamed for them; the triangle work
 neither introduced nor fixed any of them.
+
+Re-verified at QUAL-3 (2026-12-29, `2f798057` — the sigmoid opacity
+parameterization): ctest 47/48 with the same `render_project_test` MSVC
+failure below, BUILD_ACTIONS:0 on the second build, all lints and
+private-paths green, and the triangle fixtures re-pass on the new build
+(`triangle_grad_test` six groups within fp32 error, `triangle_parity`,
+and `triangle_cross_parity` cross-backend CUDA→Vulkan, all 0 violations).
+The parameterization is host-side (feed hook), so no parity row or
+generated surface changed.
 
 - `render_project_test` fails on MSVC only: the MSVC STL parses the
   hex-float literal `0x1p0` in a way the test does not expect. It fails

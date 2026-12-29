@@ -12,8 +12,11 @@ maintainer's own migration rather than introducing a foreign primitive.
 Status: **partially implemented.** The triangle primitive trains end-to-end
 natively (Vulkan; CUDA forward), exports a triangle-tagged splat PLY and feeds
 `spirula mesh` through TriangleSoup, the OpaqueStrategy annealing schedule is
-implemented as the opt-in `anneal_enable` setting (TS-5c), and the
-densification port is implemented as the opt-out `triangle_densify_enable`
+implemented as the opt-in `anneal_enable` setting (TS-5c) and now maps the
+learned raw logit through the reference's sigmoid curve —
+`floor + (1−floor)·σ(logit)` (QUAL-3; TS-5c deviation 1 resolved; checkpoints
+record the parameterization as `triangle_opacity_format` in state.json) — and
+the densification port is implemented as the opt-out `triangle_densify_enable`
 setting (TS-5b, default ON): midpoint subdivision + MCMC relocation + geometry
 freeze + triangle MCMC noise, host-side, with attribute carry; OFF reproduces
 the fixed seed count. Under `--speed` levels the triangle keeps the level's
@@ -633,8 +636,12 @@ representation the maintainer said they would pursue.
   issue #7? (The decision this card's intent check surfaces.)
 - Primitive tag: confirm `triangle` (vs an alternative).
 - Is `hardness.x` the strategy's `opacities` tensor, or a separate parameter
-  mapped to it? The Python model/trainer wiring (`model.py`, `trainer.py`)
-  should be read to pin the exact packing before the raster card lands.
+  mapped to it? — **Resolved (QUAL-3 recon + port):** the reference keeps the
+  learned raw logits in `params["opacities"]` and applies `map_opacities` at
+  forward time (`model.py:999-1001`); the native `hardness.x` is the **mapped**
+  column (the shader's input, the checkpoint column), and the logit lives in
+  the anneal shadow. QUAL-3 ports the reference curve itself — see
+  [opacity parameterization](#opacity-parameterization-sigmoid-reparameterization-quality-3-phase-2b).
 - Mesh MVP: direct soup→PLY mesh (matches `export_ply_triangle.py`), with
   cleanup/remesh as a follow-up — confirmed?
 - Is a native standalone-viewer triangle mode in scope, or is soup-as-mesh
