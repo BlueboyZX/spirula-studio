@@ -324,6 +324,11 @@ struct DensifyConfig {
 // the announced TS-5b knob surface is enable + noise_lr only.
 inline constexpr float kTriangleGeometryStopFraction = 29000.0f / 30000.0f;
 
+// QUAL-5 C3: triangle ch_coeffs Adam LR -- ref trainer.py:37 gives features_ch
+// a bare 0.0025/5 = 5e-4; the port shared lr_features_dc (base 5e-3), 10x the
+// reference (QUAL-4 defect 2: ch saturation -> magenta/cyan fringing).
+inline constexpr float kTriangleChCoeffsLr = 0.0005f;
+
 // The schedule engine_densify_step grows the model on; the trainer's ETA and
 // VRAM forecasts replay it.
 inline int densify_stop_step(int refine_stop_iter, int refine_stop_num_iter,
