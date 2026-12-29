@@ -324,6 +324,38 @@ static void speed_options() {
               cfg.rate_boost_steps == 0 && !cfg.reset_split_parent,
           "speed: naming quality puts the full run back");
 
+    // The compression bundle is short-run pacing for translucent primitives:
+    // a triangle's densify schedule is absolute steps against its own horizon
+    // (QUAL-1: +0.74 dB uncompressed), so it keeps the run length only.
+    cfg = TrainConfig();
+    cfg.primitive = "triangle";
+    cfg.speed = "balanced";
+    train_resolve_macros(cfg, {"speed"});
+    check(cfg.num_iterations == 7500 && cfg.schedule_scale == 1.0f &&
+              cfg.rate_boost == 1.0f && cfg.rate_boost_steps == 0 &&
+              !cfg.reset_split_parent &&
+              cfg.long_axis_split_opacity_k == TrainConfig().long_axis_split_opacity_k,
+          "speed: triangle keeps the run length but not the compression bundle");
+    // The bundle stays reachable by hand: pre-fix triangle behavior = the
+    // level's compression fields passed explicitly.
+    cfg = TrainConfig();
+    cfg.primitive = "triangle";
+    cfg.speed = "balanced";
+    cfg.schedule_scale = 1.0f / 30.0f;
+    cfg.rate_boost = 2.0f;
+    cfg.rate_boost_steps = 7500;
+    cfg.reset_split_parent = true;
+    cfg.long_axis_split_opacity_k = train_quick_split_opacity();
+    train_resolve_macros(cfg, {"speed", "schedule_scale", "rate_boost",
+                               "rate_boost_steps", "reset_split_parent",
+                               "long_axis_split_opacity_k"});
+    train_scale_schedule(cfg);
+    check(cfg.rate_boost == 2.0f && cfg.rate_boost_steps == 7500 &&
+              cfg.reset_split_parent &&
+              std::fabs(cfg.long_axis_split_opacity_k[2] - 1500.0f) < 0.01f &&
+              cfg.refine_every == kMinRefineEvery && cfg.growth_factor > 1.15f,
+          "speed: hand-set bundle fields survive the triangle exemption");
+
     // The GUI resolves again from the config as it stood before any level.
     TrainConfig base;
     train_apply_preset(base, "synthetic");

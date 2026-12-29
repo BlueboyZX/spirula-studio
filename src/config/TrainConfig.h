@@ -741,14 +741,20 @@ inline void train_resolve_macros(TrainConfig& c,
         put("num_iterations", c.num_iterations,
             (int)std::lround((float)full_steps * pace.run_share));
     if (paced) {
-        put("schedule_scale", c.schedule_scale, pace.schedule_scale);
-        put("rate_boost", c.rate_boost, pace.rate_boost);
-        put("rate_boost_steps", c.rate_boost_steps,
-            (int)std::lround((float)full_steps * pace.boost_share));
-        put("reset_split_parent", c.reset_split_parent, pace.reset_split_parent);
-        if (c.speed != "quality")
-            put("long_axis_split_opacity_k", c.long_axis_split_opacity_k,
-                train_quick_split_opacity());
+        // Compression churns a triangle's absolute-step densify schedule into
+        // an early cap (QUAL-1: +0.74 dB uncompressed), so triangle keeps the
+        // level's run length only; hand-passing the bundle restores the old way.
+        const bool compress = c.primitive != "triangle";
+        if (compress) {
+            put("schedule_scale", c.schedule_scale, pace.schedule_scale);
+            put("rate_boost", c.rate_boost, pace.rate_boost);
+            put("rate_boost_steps", c.rate_boost_steps,
+                (int)std::lround((float)full_steps * pace.boost_share));
+            put("reset_split_parent", c.reset_split_parent, pace.reset_split_parent);
+            if (c.speed != "quality")
+                put("long_axis_split_opacity_k", c.long_axis_split_opacity_k,
+                    train_quick_split_opacity());
+        }
     }
 
     // Score the splat-placement error in a way that a person walking through
