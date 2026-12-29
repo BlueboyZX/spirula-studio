@@ -6,6 +6,7 @@
 #include "engine/EngineState.h"
 #include "engine/TriangleDensify.h"
 #include "core/Env.h"
+#include "shaders/aabb16.h"
 
 #include <algorithm>
 #include <cmath>
@@ -437,6 +438,62 @@ static void _tri_noise_step(int step, const DensifyConfig& cfg) {
                          (size_t)n * sizeof(float3), backend::MemcpyKind::HostToDevice);
 }
 
+// QUAL-5 C1: the reference screen-size clip (opaque.py:125-135). Radii
+// come from this step's packed AABBs (fwd.aabb, [C,N]); oversize rows
+// shrink in log-scale space and boost their logit via the anneal shadow.
+static void _tri_screen_clip(const DensifyConfig& cfg, int64_t cur,
+                             std::vector<float3>& scales,
+                             std::vector<float2>& hard) {
+    const float limit = cfg.max_screen_size;
+    if (!(limit > 0.0f) || cur <= 0) return;
+    const auto& aabb_t = engine().fwd.aabb;
+    if (aabb_t.data_ptr() == nullptr) return;
+    const uint32_t W = engine().camera.width;
+    const uint32_t H = engine().camera.height;
+    if (W == 0 || H == 0) return;
+    const int64_t total = aabb_t.numel();
+    if (total % cur != 0) return;
+    const int64_t n_cams = total / cur;
+    std::vector<uint2> boxes((size_t)total);
+    backend::memcpy_sync(boxes.data(), aabb_t.data_ptr(),
+                         (size_t)total * sizeof(uint2),
+                         backend::MemcpyKind::DeviceToHost);
+    std::vector<float4> intr((size_t)n_cams);
+    backend::memcpy_sync(intr.data(), engine().camera.intrins.data_ptr(),
+                         (size_t)n_cams * sizeof(float4),
+                         backend::MemcpyKind::DeviceToHost);
+    std::vector<int64_t> rows;
+    std::vector<float> boosts;
+    const float ix = (float)W * (1.0f / SS_AABB16_Q);
+    const float iy = (float)H * (1.0f / SS_AABB16_Q);
+    for (int64_t i = 0; i < cur; ++i) {
+        float radius = 0.0f;
+        for (int64_t c = 0; c < n_cams; ++c) {
+            const uint2 a = boxes[(size_t)(c * cur + i)];
+            const float fx = intr[(size_t)c].x;
+            const float fy = intr[(size_t)c].y;
+            if (!(fx > 0.0f) || !(fy > 0.0f)) continue;
+            const float r = triangle_densify::tri_screen_radius(
+                ((float)SS_AABB16_HI(a.x) - (float)SS_AABB16_LO(a.x)) * ix,
+                ((float)SS_AABB16_HI(a.y) - (float)SS_AABB16_LO(a.y)) * iy,
+                fx, fy, (float)W, (float)H);
+            if (std::isfinite(r)) radius = std::max(radius, r);
+        }
+        // D=3: the reference adds scales.shape[-1] * log(o) (opaque.py:132).
+        const float lg = triangle_densify::tri_screen_clip_log(
+            radius, limit, cfg.max_screen_size_clip_hardness);
+        if (!(lg > 0.0f)) continue;
+        scales[(size_t)i].x -= lg;
+        scales[(size_t)i].y -= lg;
+        scales[(size_t)i].z -= lg;
+        rows.push_back(i);
+        boosts.push_back(3.0f * lg);
+    }
+    if (rows.empty()) return;
+    engine_anneal_clip_boost(cur, hard.data(), rows.data(), boosts.data(),
+                             (int64_t)rows.size(), cfg.triangle_anneal_floor);
+}
+
 // TS-5b triangle densify branch: relocate (subdivision into dead slots) +
 // add (corner children into new tail rows) + per-step MCMC noise, mirroring
 // opaque.py's densify(); growth clamps to the pool cap.
@@ -457,6 +514,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         std::vector<float4> quats;
         std::vector<float2> hard;
         _tri_read_rows(cur, means, quats, scales, hard);
+        // QUAL-5 C1: clip before the masks -- the reference's _update_state
+        // clips before its densify reads the boosted opacities.
+        _tri_screen_clip(cfg, cur, scales, hard);
         std::mt19937 rng = _tri_rng(step);
 
         // ---- masks (opaque.py :266-285), affine-map analogues --------------

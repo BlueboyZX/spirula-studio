@@ -757,12 +757,14 @@ inline void train_resolve_macros(TrainConfig& c,
         }
     }
 
-    // The triangle recipe grows densify to the end of the run: the reference
-    // hard-codes refine_stop_iter=30000 / refine_stop_num_iter=0 (opaque.py:29-30,
+    // The triangle recipe grows densify to the end of the run and clips
+    // oversize at the reference's hardness (opaque.py:29-30, :40,
     // trainer.py:431-457). Hand-passed flags still win.
     if (c.primitive == "triangle") {
         put("refine_stop_iter", c.refine_stop_iter, c.num_iterations);
         put("refine_stop_num_iter", c.refine_stop_num_iter, 0);
+        put("max_screen_size_clip_hardness", c.max_screen_size_clip_hardness,
+            1.1f);
     }
 
     // Score the splat-placement error in a way that a person walking through

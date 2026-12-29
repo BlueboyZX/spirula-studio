@@ -363,17 +363,23 @@ static void speed_options() {
     cfg.primitive = "triangle";
     train_resolve_macros(cfg, {});
     check(cfg.refine_stop_iter == cfg.num_iterations &&
-              cfg.refine_stop_num_iter == 0,
+              cfg.refine_stop_num_iter == 0 &&
+              cfg.max_screen_size == 0.3f &&
+              cfg.max_screen_size_clip_hardness == 1.1f,
           "schedule: triangle densify grows to the end of the run");
     cfg = TrainConfig();
     cfg.primitive = "triangle";
     cfg.refine_stop_iter = 5000;
-    train_resolve_macros(cfg, {"refine_stop_iter"});
-    check(cfg.refine_stop_iter == 5000 && cfg.refine_stop_num_iter == 0,
-          "schedule: hand-passed refine_stop_iter survives the triangle override");
+    cfg.max_screen_size_clip_hardness = 2.0f;
+    train_resolve_macros(cfg, {"refine_stop_iter",
+                               "max_screen_size_clip_hardness"});
+    check(cfg.refine_stop_iter == 5000 && cfg.refine_stop_num_iter == 0 &&
+              cfg.max_screen_size_clip_hardness == 2.0f,
+          "schedule: hand-passed refine stop + clip hardness survive");
     cfg = TrainConfig();
     train_resolve_macros(cfg, {});
-    check(cfg.refine_stop_iter == 14000 && cfg.refine_stop_num_iter == 2500,
+    check(cfg.refine_stop_iter == 14000 && cfg.refine_stop_num_iter == 2500 &&
+              cfg.max_screen_size_clip_hardness == 1.5f,
           "schedule: 3DGS keeps its refine stop defaults");
 
     // The GUI resolves again from the config as it stood before any level.

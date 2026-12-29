@@ -86,6 +86,13 @@ const char* engine_checkpoint_triangle_opacity_format();
 float engine_anneal_last_floor();
 void engine_anneal_shadow_resume(int64_t n, float floor_at_save);
 
+// QUAL-5 C1 screen-size clip (opaque.py:131-134): add each row's boost to
+// the shadow logit (cap 5.0), re-map the device + host columns under
+// `floor_now`. No-op in linear mode (the column holds no logit there).
+void engine_anneal_clip_boost(int64_t n, float2* host_rows,
+                              const int64_t* rows, const float* boosts,
+                              int64_t count, float floor_now);
+
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
 // normals, sample pattern [s, 4]; copied now. Empty program clears it.

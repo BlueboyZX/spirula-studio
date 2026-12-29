@@ -6,8 +6,8 @@
 // the backward entries are Vulkan-only (CUDA backward unported, TS-4 scope;
 // docs/notes/triangle-splatting.md). Triangle rows ride in_splats[6] hardness
 // + [7] ch_coeffs (entries 0-5 are the standard _BasePrimitive3DGS row). No
-// radii output: a triangle has no footprint radius (densification-card
-// concern).
+// radii output: QUAL-5 C1 derives the screen radius host-side from the
+// packed AABB at densify time (opaque.py:125-135 analogue).
 #pragma once
 
 #include "backend/api/BackendTypes.h"

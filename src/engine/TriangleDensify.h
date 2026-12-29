@@ -204,4 +204,23 @@ inline void sample_multinomial(const float* probs, int64_t n, int64_t count,
     }
 }
 
+// QUAL-5 C1: the reference's normalized screen radius for one splat
+// (IntersectTile.cu:240-244): half the largest axis extent, each axis
+// divided by min(focal_px, image_px). Pixels in, normalized out.
+inline float tri_screen_radius(float dx_px, float dy_px, float fx, float fy,
+                               float w_px, float h_px) {
+    return 0.5f * std::max(dx_px / std::min(fx, w_px),
+                           dy_px / std::min(fy, h_px));
+}
+
+// QUAL-5 C1: the oversize log factor (opaque.py:129-131): log of the
+// radius ratio clipped to [1, hardness]; zero within the limit or when
+// the knob is off (limit <= 0 disables the clip entirely).
+inline float tri_screen_clip_log(float radius, float limit, float hardness) {
+    if (!(limit > 0.0f) || !(radius > limit)) return 0.0f;
+    const float o = std::min(std::max(radius / limit, 1.0f),
+                             std::max(hardness, 1.0f));
+    return std::log(o);
+}
+
 }  // namespace triangle_densify

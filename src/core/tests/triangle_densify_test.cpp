@@ -7,6 +7,7 @@
 // Exit code 0 = all checks pass, 1 = a check failed.
 
 #include "engine/TriangleDensify.h"
+#include "shaders/aabb16.h"
 
 #include <cmath>
 #include <cstdio>
@@ -208,12 +209,49 @@ static void test_degenerate() {
           "duplicate-vertex child rejected");
 }
 
+// QUAL-5 C1: screen-radius + clip-log math and the aabb16 host decode.
+static void test_screen_clip() {
+    using triangle_densify::tri_screen_clip_log;
+    using triangle_densify::tri_screen_radius;
+    // Reference formula: half the largest normalized extent.
+    CHECK(std::fabs(tri_screen_radius(100.0f, 60.0f, 500.0f, 500.0f, 1920.0f,
+                                      1080.0f) - 0.1f) < 1e-6f,
+          "radius: 100px over 500fx -> 0.1");
+    // min(focal, image) divisor: fx past the width clamps to the width.
+    CHECK(std::fabs(tri_screen_radius(960.0f, 0.0f, 2000.0f, 2000.0f, 1920.0f,
+                                      1080.0f) - 0.25f) < 1e-6f,
+          "radius: divisor clamps focal to image extent");
+    // Oversize log: the ratio clips to [1, hardness].
+    CHECK(std::fabs(tri_screen_clip_log(0.6f, 0.3f, 1.1f) - std::log(1.1f)) < 1e-6f,
+          "clip log: hardness caps the ratio");
+    CHECK(std::fabs(tri_screen_clip_log(0.45f, 0.3f, 2.0f) - std::log(1.5f)) < 1e-6f,
+          "clip log: raw ratio under hardness passes through");
+    CHECK(tri_screen_clip_log(0.3f, 0.3f, 1.1f) == 0.0f &&
+              tri_screen_clip_log(0.1f, 0.3f, 1.1f) == 0.0f &&
+              tri_screen_clip_log(9.0f, 0.0f, 1.1f) == 0.0f,
+          "clip log: at-limit, within-limit and knob-off all zero");
+    // aabb16 host round-trip: quantize 100x60 px at 1920x1080, decode.
+    const float sx = SS_AABB16_SCALE(1920.0f), sy = SS_AABB16_SCALE(1080.0f);
+    const uint32_t x0 = (uint32_t)(100.0f * sx), x1 = (uint32_t)(200.0f * sx);
+    const uint32_t y0 = (uint32_t)(300.0f * sy), y1 = (uint32_t)(360.0f * sy);
+    const uint32_t ax = SS_AABB16_PACK(x0, x1), ay = SS_AABB16_PACK(y0, y1);
+    const float ix = SS_AABB16_INV(1920.0f), iy = SS_AABB16_INV(1080.0f);
+    const float dx = ((float)SS_AABB16_HI(ax) - (float)SS_AABB16_LO(ax)) * ix;
+    const float dy = ((float)SS_AABB16_HI(ay) - (float)SS_AABB16_LO(ay)) * iy;
+    CHECK(std::fabs(dx - 100.0f) < 1.0f && std::fabs(dy - 60.0f) < 1.0f,
+          "aabb16: host decode round-trips pixel extents");
+    CHECK(std::fabs(tri_screen_radius(dx, dy, 500.0f, 500.0f, 1920.0f,
+                                      1080.0f) - 0.1f) < 0.002f,
+          "aabb16: decoded extents feed the radius formula");
+}
+
 int main() {
     test_quat_rotmat();
     test_verts_row_roundtrip();
     test_split4();
     test_sampling();
     test_degenerate();
+    test_screen_clip();
     if (g_fail == 0) {
         std::fprintf(stderr, "triangle_densify_test: all checks passed\n");
         return 0;

@@ -5,6 +5,7 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <stdexcept>
@@ -206,6 +207,48 @@ void engine_anneal_shadow_resume(int64_t n, float floor_at_save) {
         s_anneal_init[(size_t)i] = 1;
     }
     s_anneal_last_floor = f;
+}
+
+// QUAL-5 C1: the screen-size clip's opacity boost. The reference adds
+// D*log(o) to the raw logit capped at 5.0 (opaque.py:131-134); the
+// boost lands on the shadow logit, re-mapped under this step's floor.
+void engine_anneal_clip_boost(int64_t n, float2* host_rows,
+                              const int64_t* rows, const float* boosts,
+                              int64_t count, float floor_now) {
+    auto& w = engine().world;
+    if (!s_anneal_param_sigmoid || n <= 0 || count <= 0) return;
+    if (w.hardness.data_ptr() == nullptr) return;
+    std::vector<float2> h((size_t)n);
+    backend::memcpy_sync(h.data(), w.hardness.data_ptr(),
+                         (size_t)n * sizeof(float2), backend::MemcpyKind::DeviceToHost);
+    if ((int64_t)s_anneal_raw.size() < n) {
+        s_anneal_raw.resize((size_t)n, 0.0f);
+        s_anneal_written.resize((size_t)n, 0.0f);
+        s_anneal_init.resize((size_t)n, 0);
+    }
+    const float f = floor_now;
+    for (int64_t k = 0; k < count; ++k) {
+        const int64_t i = rows[k];
+        if (i < 0 || i >= n) continue;
+        // The feed's delta identity, then the boost: absorb whatever the
+        // device column gained since the last write-back before adding.
+        if (!s_anneal_init[(size_t)i]) {
+            s_anneal_raw[(size_t)i] =
+                _tri_inv_sigmoid(f < 1.0f ? (h[i].x - f) / (1.0f - f) : h[i].x);
+            s_anneal_written[(size_t)i] = h[i].x;
+            s_anneal_init[(size_t)i] = 1;
+        } else {
+            s_anneal_raw[(size_t)i] += h[i].x - s_anneal_written[(size_t)i];
+        }
+        s_anneal_raw[(size_t)i] =
+            std::min(s_anneal_raw[(size_t)i] + boosts[k], 5.0f);
+        const float mapped = f + (1.0f - f) * _tri_sigmoid(s_anneal_raw[(size_t)i]);
+        s_anneal_written[(size_t)i] = mapped;
+        h[i].x = mapped;
+        if (host_rows) host_rows[(size_t)i].x = mapped;
+    }
+    backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
+                         (size_t)n * sizeof(float2), backend::MemcpyKind::HostToDevice);
 }
 
 
