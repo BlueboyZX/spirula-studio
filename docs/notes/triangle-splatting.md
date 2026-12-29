@@ -16,7 +16,11 @@ implemented as the opt-in `anneal_enable` setting (TS-5c), and the
 densification port is implemented as the opt-out `triangle_densify_enable`
 setting (TS-5b, default ON): midpoint subdivision + MCMC relocation + geometry
 freeze + triangle MCMC noise, host-side, with attribute carry; OFF reproduces
-the fixed seed count. The Gauss-Newton Hessian diagonal remains **design
+the fixed seed count. Under `--speed` levels the triangle keeps the level's
+run length but not the short-run compression bundle — its densify schedule is
+absolute-step against the run's own horizon, so compression churns the cap
+early (QUAL-2; see [quality campaign](#quality-campaign-cadence--inherited-recipe-audit)).
+The Gauss-Newton Hessian diagonal remains **design
 only** (second-order optimizer workstream) — see the port plan below.
 
 ## Citation convention
@@ -401,6 +405,94 @@ follows — some mechanisms already exist natively, some are new:
   state — cut with reasons: the reference's clip thresholds default to `inf`
   (no-ops), and triangles have no radii; the mask unions use the opacity /
   hardness analogues above instead.
+
+## Quality campaign: cadence under speed levels + inherited-recipe audit
+
+The 2026-12 quality campaign (cards QUAL-1/QUAL-2) measured the triangle
+recipe against the `3dgs` baseline on bicycle @30k — harness convention:
+avg = mean over the 25 interval evals, final = the last eval; every run
+banked under the QUAL-2 card — and fixed one recipe defect.
+
+### The preset×cadence interaction
+
+`--speed` levels pace a SHORT run: balanced/fast/ultrafast compress every
+densify schedule step-count by `schedule_scale` (1/30), double the rates for
+the first quarter of the run (`rate_boost`), reset split parents and start
+split-opacity quick (`kTrainSpeedFields`). That bundle is right for a
+translucent primitive racing a short budget. It is wrong for the triangle:
+its densify schedule is stated in ABSOLUTE steps against the run's own
+horizon (the reference recipe), and compressing it churns the 1M cap early —
+cap at ~step 170 with ~3000 densify rounds and 26k+ dead splats, versus cap
+at ~step 5300 with 299 rounds uncompressed. The uncompressed cadence is
+worth +0.74 dB avg (bicycle @30k: 21.357 quality-preset vs 20.615 balanced).
+
+### The fix
+
+`train_resolve_macros` applies the compression bundle only when
+`primitive != "triangle"` (commit `59d42da6`). The triangle keeps the level's
+run length but not the bundle, so `--speed balanced` gives a triangle the
+reference densify cadence without the quality-preset trick. Every other
+primitive resolves byte-identically — the `compress` branch puts the same
+fields as before — proven by receipt: a 3DGS balanced @30k run on the new
+binary lands 25.655/26.488 avg/final against the saved 25.680/26.517, inside
+the run-to-run noise floor, the diff being triangle-gated. The pre-fix
+triangle behavior stays reachable: the bundle's five fields are ordinary
+editable flags and a hand-set value always wins over level resolution
+(`train_config_test` pins both the exemption and the escape hatch).
+
+### Receipts (bicycle @30k, ON+ON unless noted)
+
+| run | binary | avg PSNR | final PSNR | avg SSIM | cap@step | rounds | dead max |
+|---|---|---|---|---|---|---|---|
+| E1b old balanced | pre-fix | 20.615 | 21.883 | 0.4870 | ~170 | ~2999 | 26716 |
+| E2 quality preset | pre-fix | 21.357 | 22.357 | 0.5132 | ~5300 | 299 | 9114 |
+| R1 balanced (action #1) | post-fix | 21.307 | 22.206 | 0.5125 | 5300 | 299 | 9428 |
+
+R1 vs E2: −0.050 avg / −0.151 final — inside the 0.23 dB run-to-run floor
+(the same-config determinism pair spreads 0.014 avg / 0.216 max per eval;
+TS-5b smokes spread 0.31). Verdict: the quality-preset cadence is reached
+natively under `--speed balanced`, +0.692 avg / +0.323 final over the old
+balanced behavior.
+
+### Inherited-recipe audit + sweep (action #2)
+
+Every per-splat reg and loss weight the trainer populates for a triangle run
+was enumerated against what the triangle forward actually reads (full trace
+banked under the QUAL-2 card). Summary:
+
+- Live-and-suspect inherited terms — all CLI-exposed, all swept at ON+ON
+  @30k on the action-#1 cadence: `scale_reg` (constant shrink pressure on
+  log-scales; the triangle's scales ARE its extent), `erank_reg` (isotropy
+  pressure against the parked-scale shape parameter), `dc_reg` (L2 pull of
+  the base color toward 0). The reference OpaqueStrategy has no such terms.
+- Dead columns: `opacities` and `features_sh` are still allocated, seeded
+  and Adam-churned, but the triangle forward reads hardness.x + DC/ch only —
+  `opacity_reg`/`sh_reg` act on columns that cannot reach the render on
+  sRGB datasets (opacity feeds the DC/SH color trust radius on linear-color
+  datasets). Documented, predicted-null, not swept.
+- Modality/weight-gated off on bicycle: alpha loss (no mask), normal
+  supervision (no GT), distortion regs (weight 0), depth terms (weight 0).
+- `quat_norm_reg` redundant (the projection normalizes); `sb_reg` inert
+  (lobes 0); decay/pca/overexposure weights 0.
+
+Sweep verdict (Δ vs R1, 21.307 avg / 22.206 final): `--scale-reg 0`
+21.304/22.289 (null); `--erank-reg 0` 21.387/22.386 (+0.080/+0.180 — below
+the noise floor) at 6.7x the wall time (9749 s vs 1444 s; the profile is
+slow from step 0 and sustains ~350 ms/step vs R1's 20-90, consistent with
+anisotropy-free elongated triangles raising raster cost — recorded, not
+chased); `--dc-reg 0` 21.319/22.447 (+0.012 avg — null; the +0.241 final
+point is single-eval noise — the determinism pair moves single evals up to
+0.216). No inherited reg shows headroom beyond run-to-run noise → no code
+change from the audit (a measured negative), and no stacked win to bank.
+
+### Residual
+
+Recommended config (default recipe on the action-#1 cadence, R1) 21.307 avg
+/ 22.206 final vs the 3DGS baseline 25.680 / 26.517: residual ≈ 4.37 dB avg
+/ 4.31 final @30k. The best measured cell (erank-reg 0; +0.08/+0.18 over R1,
+within noise, 6.7x cost) leaves ≈ 4.29 / 4.13. The recipe is no longer the
+binding constraint at this budget; the opacity-parameterization workstream
+(QUAL-3, gated on this card) is the next lever.
 
 ## Export & mesh wiring (answering issue #7)
 

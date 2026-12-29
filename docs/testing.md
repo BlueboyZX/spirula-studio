@@ -137,7 +137,10 @@ behind `triangle_densify_enable` (default ON; OFF reproduces the fixed seed
 count — the native radii-keyed densify stays unused for triangles),
 `--packed 0` is required (packed triangle projection is not ported), the
 fused and grad-quant paths throw rather than approximate, and viewmat
-gradients are off. The design and its decisions live in
+gradients are off. Under `--speed` levels the triangle keeps the level's run
+length but not the short-run compression bundle — its densify schedule is
+absolute-step against the run's own horizon
+(docs/notes/triangle-splatting.md). The design and its decisions live in
 docs/notes/triangle-splatting.md.
 
 Two tests carry a **relative-RMS gate** alongside the per-element one, for the
@@ -357,6 +360,7 @@ as GPU image caching. It runs without a GPU on either backend.
 | the triangle soup-to-mesh adapter (`src/mesh/TriangleSoup.h`) | `triangle_soup_test`, then `spirula mesh <checkpoint>` on a triangle-tagged run |
 | the triangle annealing schedule (`anneal_enable`) | an ON-vs-OFF bicycle pair: OFF reproduces the recorded baseline within run-to-run variance; saturation histograms and soup-mesh counts for both |
 | triangle densify/subdivision (`triangle_densify_enable`) | ON-vs-OFF bicycle cells plus the ON+ON coexistence cell: OFF reproduces the fixed-seed-count baseline; the `[densify]` round log gives the count trajectory; saturation histograms and a soup-mesh count on the densified run |
+| the triangle densify cadence under `--speed` levels | `train_config_test` (triangle exemption + hand-set bundle escape hatch); a bicycle ON+ON @30k receipt against the recorded E2/E1b numbers; a 3DGS balanced @30k receipt against the recorded E3b baseline (comparability) |
 | the primitive config choices or the GUI primitive lists | `train_config_test`; the five-entry lists and `spirula train --help` |
 | anything | one short training run per backend on a public scene |
 
