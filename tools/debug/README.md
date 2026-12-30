@@ -36,6 +36,13 @@ Per ROI pixel, fixed stride (8 + K×16 words):
   rgb3 (evaluated, pre-blend), bary3 (w = vert0, u = vert1, v = vert2),
   ch3 (per-vertex ch offsets interpolated at that barycentric), T_in
   (transmittance at entry), vis (= alpha × T_in), pad.
+  IMPORTANT: EVERY field -- including splat_id and flatten_idx -- is
+  float32-encoded: the kernel writes `asuint(float(x))` for all of them
+  (see the record path in rasterize_fwd_triangle.slang). Decode an id word
+  as `struct.unpack('<f', struct.pack('<I', w))[0]` and round to int --
+  NOT as a raw uint32. Ids are < 2^24, so float32 is exact. (Found the
+  hard way in card t_b6531a58 phase-4 forensics; consumer decoders in
+  phase11/analysis updated accordingly.)
 
 Records beyond `nstored` stay zero (arena zeroed on allocation). Overflowing
 pixels are counted per ROI (`overflow_pixels` in the manifest) and are
