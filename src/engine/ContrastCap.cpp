@@ -122,7 +122,16 @@ std::vector<double> npy_row0(const std::string& path, int64_t& n_rows) {
         return header.substr(q1 + 1, q2 - q1 - 1);
     };
     const std::string descr = quoted("'descr'");
-    const std::string shape_s = quoted("'shape'");
+    // 'shape' value is an unquoted tuple: (194, 17)
+    const size_t sp = header.find("'shape'");
+    if (sp == std::string::npos)
+        throw std::runtime_error("contrast-cap: npy header lacks 'shape' in " + path);
+    const size_t p1 = header.find('(', sp);
+    const size_t p2 = p1 == std::string::npos ? std::string::npos
+                                              : header.find(')', p1);
+    if (p1 == std::string::npos || p2 == std::string::npos)
+        throw std::runtime_error("contrast-cap: malformed npy header in " + path);
+    const std::string shape_s = header.substr(p1 + 1, p2 - p1 - 1);
     int itemsize = 0;
     if (descr == "<f8" || descr == "=f8") itemsize = 8;
     else if (descr == "<f4" || descr == "=f4") itemsize = 4;
