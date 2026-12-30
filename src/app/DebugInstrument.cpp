@@ -1,7 +1,7 @@
 // App-side debug instrumentation orchestrator (ts-debug-instrumentation).
 // See DebugInstrument.h for the wiring and EngineDebug.h for the engine-side
 // design. ROI projection mirrors the render harness camera convention
-// (spirula-demo-video/tools/tri_render_harness.cpp: orbit_c2w +
+// (the demo-video harness tri_render_harness.cpp: orbit_c2w +
 // engine_viewmat_local) and the engine's PINHOLE screen mapping
 // (src/shaders/projection_utils.slang: uv = p_view.xy / p_view.z, z > 0;
 // u = fx*uv.x + cx). Colour stats use the engine's DC display convention
