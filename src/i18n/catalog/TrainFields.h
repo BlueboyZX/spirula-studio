@@ -565,6 +565,25 @@ SS_MSG(keep_viewer_alive_help,
     NL("Het programma na de training laten doorlopen zodat het resultaat in de viewer open blijft.\n- Druk op Ctrl-C om af te sluiten.\n- Zonder effect als de viewer uit staat."),
     RU("Не завершать программу после обучения, чтобы результат оставался открытым в просмотрщике.\n- Для выхода нажмите Ctrl-C.\n- Без действия, когда просмотрщик отключён."),
     TR("Eğitimden sonra programı ve sonucu görüntüleyicide açık tutar.\n- Çıkmak için Ctrl-C’ye basın.\n- Görüntüleyici kapalıysa etkisi yoktur."));
+// Debug instrumentation (ts-debug-instrumentation branch): English-only
+// entries via SS_MSG_EN -- experimental flags, not part of the translated
+// surface yet (see Message.h: en_only is the sanctioned staged path).
+SS_MSG_EN(debug_instrument,
+    "Debug instrumentation (experimental)");
+SS_MSG_EN(debug_instrument_help,
+    "Debug instrumentation: stable splat IDs, densify event log, PLY snapshots, metrics, ROI stats. Needs --primitive triangle; no --resume. Experimental.");
+SS_MSG_EN(debug_instrument_dir,
+    "Debug instrumentation directory");
+SS_MSG_EN(debug_instrument_dir_help,
+    "Output dir for instrumentation artifacts (event log, snapshots, metrics, ROI stats). Empty = <run output>/debug.");
+SS_MSG_EN(debug_roi_specs,
+    "ROI region specs");
+SS_MSG_EN(debug_roi_specs_help,
+    "ROI regions, ';' separated name:spec. spec = mask PNG (>=128 inside) or rect:x0,y0,x1,y1. Example: bench:m/b.png;arm:rect:1,2,3,4");
+SS_MSG_EN(debug_roi_camera,
+    "ROI camera spec");
+SS_MSG_EN(debug_roi_camera_help,
+    "Orbit camera the ROI masks live in: theta=deg;up=x,y,z;radius=r;fx;fy;target=x,y,z;iw=W;ih=H;height optional. Needed with --debug-roi-specs.");
 SS_MSG(finish_command,
     EN("Command to run at the end"), JA("終了時に実行するコマンド"),
     ZH_HANS("结束时运行的命令"), ZH_HANT("結束時執行的命令"),

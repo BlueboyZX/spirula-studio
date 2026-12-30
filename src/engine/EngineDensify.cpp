@@ -2,6 +2,7 @@
 
 #include "engine/Engine.h"
 #include "engine/EngineCommon.h"
+#include "engine/EngineDebug.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 #include "engine/TriangleDensify.h"
@@ -676,6 +677,15 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         const int64_t n_dead = (int64_t)dead.size();
         const int64_t n_alive = (int64_t)alive.size();
 
+        // Debug (card t_0d2ff222, default OFF): retire dead rows' IDs; rows
+        // reused as split children get fresh IDs at birth. engine_debug_enabled()
+        // gates all hooks below.
+        const bool dbg = engine_debug_enabled();
+        if (dbg) {
+            engine_debug_ids_assign(cur);
+            for (int64_t d : dead) engine_debug_log_terminate(step, d, "marked");
+        }
+
         // ---- radius proxy + sampling probs ----------------------------------
         // Max world-space edge (no camera; TS-5 dropped footprint radii). The
         // reference's live _get_probs is sigmoid-only; the card wants x radius.
@@ -764,6 +774,14 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                     scales[(size_t)d] = scales[(size_t)P];
                 }
                 hard[(size_t)d] = hard[(size_t)P];
+                // Debug: dead row reborn as corner `b` of parent P -- log the
+                // split with pre-split deltas (means[P]/scales[P] are still the
+                // parent's ORIGINAL row; the medial write comes after this loop).
+                if (dbg)
+                    engine_debug_log_split(step, "relocate", P, d, b, !ok[idx],
+                                           med_ok[(size_t)(i % ns)] != 0,
+                                           &means[(size_t)P].x, &scales[(size_t)P].x,
+                                           &means[(size_t)d].x, &scales[(size_t)d].x);
                 carry_dst.push_back(d);
                 carry_src.push_back(P);
             }
@@ -847,6 +865,14 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                         scales[(size_t)t] = scales[(size_t)P];
                     }
                     hard[(size_t)t] = hard[(size_t)P];
+                    // Debug: tail row t born as corner `b` of parent P -- means[P]/
+                    // scales[P] are the parent's state at birth (the add medial write
+                    // happens after the tail loop).
+                    if (dbg)
+                        engine_debug_log_split(step, "add", P, t, b, !ok[idx],
+                                               med_ok[(size_t)(j % n_gs)] != 0,
+                                               &means[(size_t)P].x, &scales[(size_t)P].x,
+                                               &means[(size_t)t].x, &scales[(size_t)t].x);
                     carry_dst.push_back(t);
                     carry_src.push_back(P);
                 }

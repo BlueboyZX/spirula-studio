@@ -1,8 +1,10 @@
 // TrainerCore.cpp -- see TrainerCore.h.
 
 #include "app/TrainerCore.h"
+#include "app/DebugInstrument.h"
 #include "app/EarlyStopping.h"
 #include "app/RunName.h"
+#include "engine/EngineDebug.h"
 #include "checkpoint/RegionCameras.h"
 #include "app/ForecastTrace.h"
 #include "backend/api/BackendRuntime.h"
@@ -1302,6 +1304,13 @@ void TrainerSession::setup_region() {
 }
 
 void TrainerSession::check_config() {
+    // Debug instrumentation (ts-debug-instrumentation): the stable-ID table
+    // is not checkpointed, so a resumed run's lineage would restart mid-run.
+    if (cfg.debug_instrument && !cfg.resume.empty())
+        throw std::runtime_error(
+            "--debug-instrument does not support --resume: the stable-ID "
+            "table is not checkpointed, so lineage would restart mid-run. "
+            "Run fresh.");
     if (std::string what = train_config_error(cfg); !what.empty())
         throw std::runtime_error(what);
     if (const std::string word = spirula::unknown_run_wildcard(cfg); !word.empty()) {
@@ -1921,6 +1930,18 @@ void TrainerSession::setup_engine_steps() {
     if (cfg.primitive == "triangle") {
         const float opacity_init = cfg.opacity_init.value_or(0.1f);
         engine_seed_triangle_attrs(opacity_init, 0.99f, cfg.anneal_enable);
+    }
+
+    // Debug instrumentation (ts-debug-instrumentation): stable IDs for the
+    // seeded soup, then the suite's config (logs, ROI specs, camera).
+    // Default OFF: none of this runs and the engine hooks stay disabled.
+    if (cfg.debug_instrument) {
+        if (cfg.primitive != "triangle")
+            throw std::runtime_error(
+                "--debug-instrument requires --primitive triangle (the "
+                "densify event hooks live in the triangle branch only).");
+        debug_instrument_begin(cfg, out_dir.string());
+        engine_debug_ids_assign(engine_get_cur_num_splats());
     }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).
@@ -2714,6 +2735,12 @@ void TrainerSession::train_steps(const TrainerCallbacks& cb) {
             --step;                      // this step never ran
             continue;
         }
+        // Debug instrumentation: per-iteration metrics + ROI stats +
+        // snapshots. Logging only -- it never touches training state, so
+        // the ON-vs-OFF loss trajectory is unchanged (card gate 3).
+        if (cfg.debug_instrument)
+            debug_instrument_step(step + 1, engine_mutex, losses,
+                                  _live_splats.load());
         cur_step = step + 1;
         double latency = std::chrono::duration<double>(
             std::chrono::steady_clock::now() - step_start).count();
@@ -2961,6 +2988,9 @@ void TrainerSession::train_steps(const TrainerCallbacks& cb) {
         _final_saved = true;
         log(lfmt(lmsg::checkpoint_saved, {fs::absolute(out_dir).string()}));
     }
+
+    // Debug instrumentation: flush + close the logs (idempotent).
+    if (cfg.debug_instrument) debug_instrument_end();
 
     if (_empty_masks > kNamedEmptyMasks)
         log(lfmt(lmsg::warn_masks_empty_total, {(long long)_empty_masks}));

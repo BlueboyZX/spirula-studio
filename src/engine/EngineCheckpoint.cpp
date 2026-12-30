@@ -2,6 +2,7 @@
 
 #include "core/HardwareThreads.h"
 #include "engine/Engine.h"
+#include "engine/EngineDebug.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 
@@ -329,7 +330,9 @@ static const T* checkpoint_view(const CheckpointData& d, const std::vector<const
 }
 
 static void write_ply(std::ostream& ply, const CheckpointData& d,
-                      const std::vector<const void*>* device, bool y_up, const std::string& camera_hash) {
+                      const std::vector<const void*>* device, bool y_up,
+                      const std::string& camera_hash,
+                      bool debug_faithful = false) {
     const int64_t N = d.splats;
     const ColorBasis basis = d.basis;
     const int K = basis.coeffs();
@@ -380,6 +383,10 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
         };
         int rows = 0;
         for (int64_t i = 0; i < n; ++i) {
+            // Debug snapshot (ts-debug-instrumentation): keep EVERY row, in
+            // order, with no finiteness/opacity filtering -- the snapshot is
+            // a faithful full-state record, not an export candidate list.
+            if (debug_faithful) { indices[rows++] = i; continue; }
             const auto& q = quats[i];
             bool valid = finite3(means[i]) && finite3(scales[i]) && finite3(dc[i]) &&
                 std::isfinite(opacity[i]) && std::isfinite(q.x) && std::isfinite(q.y) &&
@@ -495,6 +502,22 @@ static void write_checkpoint(const CheckpointData& d, const std::vector<const vo
 }
 
 }  // namespace
+
+// Debug snapshot: faithful full-state splat PLY (every row, unfiltered,
+// camera_hash="" -> untagged pickup by the triangle reader). write_ply and
+// the capture helpers are TU-local, hence here. Caller holds the mutex.
+void engine_debug_write_snapshot_ply(const std::string& path) {
+    backend::device_synchronize();
+    check_device_copy();
+    const Capture c = describe_checkpoint(false, false);
+    std::ofstream ply(path, std::ios::binary | std::ios::trunc);
+    if (!ply)
+        throw std::runtime_error("engine_debug_write_snapshot_ply: cannot open " + path);
+    write_ply(ply, c.data, &c.device, false, "", true);
+    ply.close();
+    if (!ply)
+        throw std::runtime_error("engine_debug_write_snapshot_ply: write failed for " + path);
+}
 
 void engine_save_checkpoint(std::string output_dir, bool full_dump, int step,
                             const CheckpointExport& files) {
