@@ -48,6 +48,11 @@ void engine_debug_end();
 // row's ID is only re-assigned when a child is born there.
 void engine_debug_ids_assign(int64_t n);
 
+// ID of row `row` (-1 when out of range or retired). Defined since the
+// instrumentation suite; declared for the contrast-cap key-cache integrity
+// check (card t_94b7ab29).
+int64_t engine_debug_id_at(int64_t row);
+
 // Split event: child_row born as corner `corner` (0..2) of parent_row.
 // degenerate = child inherited the parent's row; parent_medial = the parent's
 // row was replaced in place this round. Param pointers may alias live arrays.

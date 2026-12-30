@@ -287,6 +287,19 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, max_screen_size_penalty, 1.0f, "detail", "basic", "")           \
     X(float, max_world_size, kTrainInf, "detail", "expert", "")              \
                                                                              \
+    /* Contrast-keyed extent cap (card t_94b7ab29, ts-probe-contrast-cap
+       branch -- experimental, default OFF): per-splat screen-size cap gated
+       on the GT luminance-range key, modulating the clip above; see ContrastCap.h. */ \
+    X(bool, contrast_cap, false, "detail", "expert", "")                     \
+    X(std::string, contrast_cap_mode, "g1", "detail", "expert", "g1|g2")     \
+    X(float, contrast_cap_ratio, 1.0f, "detail", "expert", "")               \
+    X(float, contrast_cap_threshold, 0.426f, "detail", "expert", "")         \
+    X(float, contrast_cap_c_lo, 0.17f, "detail", "expert", "")               \
+    X(float, contrast_cap_c_hi, 0.92f, "detail", "expert", "")               \
+    X(float, contrast_cap_r_lo, 0.5f, "detail", "expert", "")                \
+    X(float, contrast_cap_r_hi, 3.0f, "detail", "expert", "")                \
+    X(std::string, contrast_cap_gt_image, "", "detail", "expert", "<data>/<file>") \
+                                                                             \
     /* ==== loss -- how the render is compared against the photo ==== */     \
     X(float, ssim_lambda, 0.2f, "loss", "basic", "")                         \
     X(std::string, perceptual_loss, "ssim_blur_tolerant", "loss", "advanced", "ssim|ssim_blur_tolerant|s_cielab|flip") \

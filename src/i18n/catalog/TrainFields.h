@@ -584,6 +584,45 @@ SS_MSG_EN(debug_roi_camera,
     "ROI camera spec");
 SS_MSG_EN(debug_roi_camera_help,
     "Orbit camera the ROI masks live in: theta=deg;up=x,y,z;radius=r;fx;fy;target=x,y,z;iw=W;ih=H;height optional. Needed with --debug-roi-specs.");
+// Contrast-keyed extent cap (ts-probe-contrast-cap branch): English-only
+// entries via SS_MSG_EN -- experimental flags, not part of the translated
+// surface yet (card t_94b7ab29).
+SS_MSG_EN(contrast_cap,
+    "Contrast-keyed extent cap (experimental)");
+SS_MSG_EN(contrast_cap_help,
+    "Per-splat screen-size cap gated on the GT luminance-range key (m2_range). G1: key > threshold -> cap at ratio x slat width. Needs --primitive triangle and --max-screen-size > 0.");
+SS_MSG_EN(contrast_cap_mode,
+    "Contrast-cap gate mode");
+SS_MSG_EN(contrast_cap_mode_help,
+    "g1 = threshold gate (key > threshold -> ratio); g2 = ramp (R_eff between r_hi and r_lo across c_lo..c_hi).");
+SS_MSG_EN(contrast_cap_ratio,
+    "Contrast-cap ratio R");
+SS_MSG_EN(contrast_cap_ratio_help,
+    "Cap width in slat-width multiples for firing splats (default 1.0 = 13.158 px at the QA orbit reference).");
+SS_MSG_EN(contrast_cap_threshold,
+    "Contrast-cap threshold T");
+SS_MSG_EN(contrast_cap_threshold_help,
+    "G1 gate threshold on m2_range (default 0.426 = P1-p25, phase12 grid winner).");
+SS_MSG_EN(contrast_cap_c_lo,
+    "Contrast-cap ramp c_lo");
+SS_MSG_EN(contrast_cap_c_lo_help,
+    "G2 ramp lower key anchor (default 0.17 = P2-p50).");
+SS_MSG_EN(contrast_cap_c_hi,
+    "Contrast-cap ramp c_hi");
+SS_MSG_EN(contrast_cap_c_hi_help,
+    "G2 ramp upper key anchor (default 0.92 = P1-p75).");
+SS_MSG_EN(contrast_cap_r_lo,
+    "Contrast-cap ramp R_lo");
+SS_MSG_EN(contrast_cap_r_lo_help,
+    "G2 ramp cap ratio at the high-contrast anchor (default 0.5).");
+SS_MSG_EN(contrast_cap_r_hi,
+    "Contrast-cap ramp R_hi");
+SS_MSG_EN(contrast_cap_r_hi_help,
+    "G2 ramp cap ratio at the low-contrast anchor (default 3.0).");
+SS_MSG_EN(contrast_cap_gt_image,
+    "Contrast-cap GT image");
+SS_MSG_EN(contrast_cap_gt_image_help,
+    "GT image paired with poses_bounds row 0 (relative to --data). Empty = first sorted image under <data>/<image_dir> (bicycle: _DSC8679.JPG).");
 SS_MSG(finish_command,
     EN("Command to run at the end"), JA("終了時に実行するコマンド"),
     ZH_HANS("结束时运行的命令"), ZH_HANT("結束時執行的命令"),

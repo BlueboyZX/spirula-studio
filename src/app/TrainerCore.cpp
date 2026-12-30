@@ -4,6 +4,7 @@
 #include "app/DebugInstrument.h"
 #include "app/EarlyStopping.h"
 #include "app/RunName.h"
+#include "engine/ContrastCap.h"
 #include "engine/EngineDebug.h"
 #include "checkpoint/RegionCameras.h"
 #include "app/ForecastTrace.h"
@@ -1311,6 +1312,35 @@ void TrainerSession::check_config() {
             "--debug-instrument does not support --resume: the stable-ID "
             "table is not checkpointed, so lineage would restart mid-run. "
             "Run fresh.");
+    // Contrast cap (ts-probe-contrast-cap, card t_94b7ab29): triangle-only
+    // gate riding the screen-size clip; the base limit must be on. Default
+    // OFF: none of this runs, no behavior changes.
+    if (cfg.contrast_cap) {
+        if (cfg.primitive != "triangle")
+            throw std::runtime_error(
+                "--contrast-cap requires --primitive triangle (the gated "
+                "screen-size clip lives in the triangle densify path).");
+        if (!(cfg.max_screen_size > 0.0f))
+            throw std::runtime_error(
+                "--contrast-cap modulates the existing screen-size clip; "
+                "--max-screen-size must be > 0 (the triangle recipe sets 0.08).");
+        if (!(cfg.contrast_cap_ratio > 0.0f))
+            throw std::runtime_error("--contrast-cap-ratio must be > 0.");
+        if (!std::isfinite(cfg.contrast_cap_threshold) ||
+            cfg.contrast_cap_threshold < 0.0f)
+            throw std::runtime_error(
+                "--contrast-cap-threshold must be finite and >= 0.");
+        if (cfg.contrast_cap_mode == "g2") {
+            if (!(cfg.contrast_cap_c_hi > cfg.contrast_cap_c_lo))
+                throw std::runtime_error(
+                    "--contrast-cap-c-hi must be > --contrast-cap-c-lo (g2 ramp).");
+            if (!(cfg.contrast_cap_r_lo > 0.0f) ||
+                !(cfg.contrast_cap_r_hi > 0.0f))
+                throw std::runtime_error(
+                    "--contrast-cap-r-lo and --contrast-cap-r-hi must be > 0 "
+                    "(g2 ramp).");
+        }
+    }
     if (std::string what = train_config_error(cfg); !what.empty())
         throw std::runtime_error(what);
     if (const std::string word = spirula::unknown_run_wildcard(cfg); !word.empty()) {
@@ -1942,6 +1972,17 @@ void TrainerSession::setup_engine_steps() {
                 "densify event hooks live in the triangle branch only).");
         debug_instrument_begin(cfg, out_dir.string());
         engine_debug_ids_assign(engine_get_cur_num_splats());
+    }
+
+    // Contrast-keyed extent cap (ts-probe-contrast-cap, card t_94b7ab29):
+    // experimental, default OFF; loads + validates the GT key source loudly.
+    // The OFF path never calls this (clip limits stay byte-identical).
+    if (cfg.contrast_cap) {
+        contrast_cap_configure(cfg.data, cfg.image_dir, cfg.contrast_cap_gt_image,
+                               cfg.contrast_cap_mode, cfg.contrast_cap_ratio,
+                               cfg.contrast_cap_threshold, cfg.contrast_cap_c_lo,
+                               cfg.contrast_cap_c_hi, cfg.contrast_cap_r_lo,
+                               cfg.contrast_cap_r_hi);
     }
 
     // Binning granularity for the splat-tile intersection (0 = automatic).

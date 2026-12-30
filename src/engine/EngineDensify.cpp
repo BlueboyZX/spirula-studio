@@ -1,5 +1,6 @@
 // Engine densification step (long-axis-split relocate/add, exploration noise).
 
+#include "engine/ContrastCap.h"
 #include "engine/Engine.h"
 #include "engine/EngineCommon.h"
 #include "engine/EngineDebug.h"
@@ -498,6 +499,9 @@ static void _tri_screen_clip(int step, const DensifyConfig& cfg, int64_t cur,
     const float ix = (float)W * (1.0f / SS_AABB16_Q);
     const float iy = (float)H * (1.0f / SS_AABB16_Q);
     int64_t fired = 0, clamped_would = 0, caught = 0;
+    // Contrast cap (ts-probe-contrast-cap): rows the gate caught that the
+    // base limit would have spared (0 when the cap is OFF).
+    int64_t marginal = 0;
     for (int64_t i = 0; i < cur; ++i) {
         float radius = 0.0f;
         float applied = 0.0f;
@@ -533,14 +537,21 @@ static void _tri_screen_clip(int step, const DensifyConfig& cfg, int64_t cur,
             }
             if (std::isfinite(use)) applied = std::max(applied, use);
         }
+        // Contrast cap (ts-probe-contrast-cap, card t_94b7ab29): per-row
+        // effective limit. OFF or key not firing -> base limit, so the OFF
+        // path's clip math is byte-identical.
+        const float eff_limit = contrast_cap_effective_limit(i, limit);
         if (unclamped) {
             fired += applied > limit;
             clamped_would += radius > limit;
             caught += (applied > limit) && !(radius > limit);
         }
+        // Rows the gate caught that the base limit would have spared.
+        if (eff_limit < limit && applied > eff_limit && applied <= limit)
+            ++marginal;
         // D=3: the reference adds scales.shape[-1] * log(o) (opaque.py:132).
         const float lg = triangle_densify::tri_screen_clip_log(
-            applied, limit, cfg.max_screen_size_clip_hardness);
+            applied, eff_limit, cfg.max_screen_size_clip_hardness);
         if (!(lg > 0.0f)) continue;
         scales[(size_t)i].x -= lg;
         scales[(size_t)i].y -= lg;
@@ -555,6 +566,21 @@ static void _tri_screen_clip(int step, const DensifyConfig& cfg, int64_t cur,
                      step, (long long)fired, (long long)clamped_would,
                      (long long)caught, (long long)cur, (long long)n_cams,
                      (double)limit);
+    if (contrast_cap_enabled()) {
+        // Gate-fire telemetry (card gate 3): key distribution + capped
+        // counts per densify decision; receipts check bench-region keys skew
+        // HIGH vs clean (offline: streak p50 0.831 vs clean 0.169).
+        int64_t measured = 0, fired_n = 0;
+        double p10 = 0.0, p50 = 0.0, p90 = 0.0, refresh_ms = 0.0;
+        contrast_cap_round_stats(measured, fired_n, p10, p50, p90, refresh_ms);
+        std::fprintf(stderr,
+                     "[contrast-cap] step=%d rows=%lld measured=%lld fired=%lld "
+                     "marginal=%lld p10=%.4f p50=%.4f p90=%.4f refresh_ms=%.1f "
+                     "cache_MB=%.1f\n",
+                     step, (long long)cur, (long long)measured,
+                     (long long)fired_n, (long long)marginal, p10, p50, p90,
+                     refresh_ms, (double)contrast_cap_cache_bytes() / 1e6);
+    }
     if (rows.empty()) return;
     engine_anneal_clip_boost(cur, hard.data(), rows.data(), boosts.data(),
                              (int64_t)rows.size(), cfg.triangle_anneal_floor);
@@ -630,6 +656,13 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         std::vector<float4> quats;
         std::vector<float2> hard;
         _tri_read_rows(cur, means, quats, scales, hard);
+        // Contrast cap (ts-probe-contrast-cap, card t_94b7ab29): refresh the
+        // per-splat GT-contrast key before the clip consumes it; full pass
+        // every refine round (staleness <= 1 round), no-op when OFF.
+        contrast_cap_refresh(cur,
+                             reinterpret_cast<const float*>(means.data()),
+                             reinterpret_cast<const float*>(quats.data()),
+                             reinterpret_cast<const float*>(scales.data()));
         // QUAL-5 C1: clip before the masks -- the reference's _update_state
         // clips before its densify reads the boosted opacities.
         _tri_screen_clip(step, cfg, cur, means, quats, scales, hard);
