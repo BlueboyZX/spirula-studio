@@ -73,6 +73,14 @@ std::tuple<
 // Whether this backend's triangle fwd fills max_blending_bits (QUAL-5 C2).
 bool rasterize_triangle_fwd_has_max_blending();
 
+// Debug contributor dump (card t_a43bf628; disposable debug branch). The
+// Vulkan fwd kernel binds `arena` into the launch params (0 = off, the
+// default); EngineTriDump.cpp owns the lifecycle. Layout: EngineTriDump.h.
+struct TriangleFwdDumpDesc {
+    uint64_t arena = 0;
+};
+extern TriangleFwdDumpDesc g_triangle_fwd_dump;
+
 // TS-4 raster backward: the caller owns v_splats_w (8 rows -- no 8-row
 // zeros_pool type); v_splats_s zero-allocates when empty. Geometry/hardness/
 // ch/base grads -> world+SCRT; accum-weight + median-depth hooks are TS-5.

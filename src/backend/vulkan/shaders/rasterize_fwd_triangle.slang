@@ -48,6 +48,13 @@ struct RasterScoreIO {
 static const int RF_SCORE_N = kOutputScore != 0 ? (int)TILE_AREA : 1;
 groupshared float _score[RF_SCORE_N];
 
+// Debug dump arena word layout (uint32 words; contract: engine/EngineTriDump.h
+// -- header 8 words, per-ROI entry 10, record 16, per-pixel side block 8).
+static const uint TRI_DUMP_HDR = 8;
+static const uint TRI_DUMP_ROI = 10;
+static const uint TRI_DUMP_REC = 16;
+static const uint TRI_DUMP_RT = 8;
+
 [ForceInline]
 float _rf_splat_score(RasterScoreIO* io, uint wi) {
     float2 a = io.score[wi];
@@ -93,6 +100,7 @@ struct RasterFwdTriangleParams {
     float* out_median;
     RasterScoreIO* score_io;  // kOutputScore only
     uint* out_max_blending;   // QUAL-5 C2: [N] peak-vis bits, or null
+    uint* tri_dump;           // card t_a43bf628: debug arena, or null (off)
     uint32_t I;
     uint32_t N;
     uint32_t n_isects;
@@ -154,6 +162,33 @@ void rasterize_fwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
     float3 ray_d = transform_ray_d(R, raydir);
 
     bool done = !inside;
+
+    // Debug contributor dump (card t_a43bf628): per-thread pixel state for
+    // the ROI this pixel lands in. The host pre-fills the arena header
+    // (layout: engine/EngineTriDump.h); null arena = off, zero overhead.
+    uint* dump = (uint*)p.tri_dump;
+    uint dump_K = 0;
+    int dump_roi = -1;
+    uint dump_base_rec = 0;
+    uint dump_base_rt = 0;
+    uint dump_ncontrib = 0;
+    uint dump_nstored = 0;
+    if (!is_null(dump)) {
+        uint n_rois = dump[3];
+        for (uint r = 0; r < n_rois; r++) {
+            uint* ro = dump + TRI_DUMP_HDR + r * TRI_DUMP_ROI;
+            int x0 = int(ro[0]), y0 = int(ro[1]);
+            int x1 = int(ro[2]), y1 = int(ro[3]);
+            if (i >= y0 && i < y1 && j >= x0 && j < x1) {
+                dump_roi = int(r);
+                dump_K = dump[2];
+                uint local = uint(i - y0) * uint(x1 - x0) + uint(j - x0);
+                dump_base_rec = ro[5] + local * dump_K * TRI_DUMP_REC;
+                dump_base_rt = ro[6] + local * TRI_DUMP_RT;
+                break;
+            }
+        }
+    }
 
     uint pix_id_global = image_id * p.height * p.width + i * p.width + j;
     float T = 1.0f;
@@ -311,6 +346,49 @@ void rasterize_fwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
                 pix_depth += acc_depth * vis;
                 pix_normal += color_normal * vis;
                 if (kOutputScore != 0) pix_score += vis * _score[t];
+                if (dump_roi >= 0) {
+                    dump_ncontrib++;
+                    if (dump_nstored < dump_K) {
+                        // Contributor record: re-derive the hit's barycentrics
+                        // + per-vertex ch offsets (debug-only re-intersection;
+                        // the shared math files stay untouched).
+                        uint* rec = dump + dump_base_rec +
+                                   dump_nstored * TRI_DUMP_REC;
+                        float bu, bv;
+                        ray_triangle_intersection_uvt(ray_o, ray_d, f.verts,
+                                                      bu, bv, color_depth);
+                        float bw = 1.0f - bu - bv;
+                        uint wi_r = uint(p.flatten_ids[uint(batch_start) + t]) % p.N;
+                        float s75 = sqrt(0.75f);
+                        float3 ch0 = float3(p.ch_coeffs[wi_r * p.c_stride + 0],
+                                            p.ch_coeffs[wi_r * p.c_stride + 1],
+                                            p.ch_coeffs[wi_r * p.c_stride + 2]);
+                        float3 ch1 = float3(p.ch_coeffs[wi_r * p.c_stride + 3],
+                                            p.ch_coeffs[wi_r * p.c_stride + 4],
+                                            p.ch_coeffs[wi_r * p.c_stride + 5]);
+                        // Per-vertex ch offsets (the rgbs construction
+                        // inverted): v0 = ch0, v1/v2 = -ch0/2 +/- s75*ch1.
+                        float3 chi = bw * ch0 + bu * (-0.5f * ch0 + s75 * ch1)
+                                  + bv * (-0.5f * ch0 - s75 * ch1);
+                        rec[0] = asuint(float(wi_r));
+                        rec[1] = asuint(float(uint(batch_start) + t));
+                        rec[2] = asuint(float(dump_nstored));
+                        rec[3] = asuint(alpha);
+                        rec[4] = asuint(color_rgb.x);
+                        rec[5] = asuint(color_rgb.y);
+                        rec[6] = asuint(color_rgb.z);
+                        rec[7] = asuint(bw);
+                        rec[8] = asuint(bu);
+                        rec[9] = asuint(bv);
+                        rec[10] = asuint(chi.x);
+                        rec[11] = asuint(chi.y);
+                        rec[12] = asuint(chi.z);
+                        rec[13] = asuint(T);
+                        rec[14] = asuint(vis);
+                        rec[15] = 0u;
+                        dump_nstored++;
+                    }
+                }
                 cur_idx = uint(batch_start) + t;
                 T = next_T;
             } else {
@@ -356,6 +434,23 @@ void rasterize_fwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
         p.out_normal[3 * pix_id_global + 1] = pix_normal.y;
         p.out_normal[3 * pix_id_global + 2] = pix_normal.z;
         p.out_last_ids[pix_id_global] = int(cur_idx);
+        if (dump_roi >= 0) {
+            // Side block: true/stored counts, overflow flag, final T and the
+            // raw accumulated rgb (the reconstruction gate's target values).
+            uint* rt = dump + dump_base_rt;
+            rt[0] = dump_ncontrib;
+            rt[1] = dump_nstored;
+            rt[2] = (dump_ncontrib > dump_K) ? 1u : 0u;
+            rt[3] = asuint(T);
+            rt[4] = asuint(pix_rgb.x);
+            rt[5] = asuint(pix_rgb.y);
+            rt[6] = asuint(pix_rgb.z);
+            rt[7] = 0u;
+            if (dump_ncontrib > dump_K) {
+                uint* ro = dump + TRI_DUMP_HDR + uint(dump_roi) * TRI_DUMP_ROI;
+                InterlockedAdd(ro[7], 1u);
+            }
+        }
     }
 }
 

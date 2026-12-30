@@ -6,6 +6,7 @@
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
 #include "engine/TriangleKernels.h"
+#include "engine/EngineTriDump.h"
 
 #include "core/Env.h"
 
@@ -672,6 +673,10 @@ void forward_3dgs(
         // launchers are TS-7's); non-packed, so gaussian_ids is empty.
         // QUAL-5 C2: triangle splits out -- only its entry takes mb_bits.
         if (primitive == "triangle") {
+            // Debug contributor dump (card t_a43bf628): arm the frame's
+            // arena when configured; OFF disarms (one bool load).
+            engine_tri_dump_arm_frame((uint32_t)engine().camera.width,
+                                      (uint32_t)engine().camera.height);
             auto [r, rTs, lids, dist, med] = rasterize_to_pixels_triangle_fwd(
                 engine().cur_num_splats,
                 in_splats, engine().fwd.splats_s, engine().fwd.gaussian_ids,

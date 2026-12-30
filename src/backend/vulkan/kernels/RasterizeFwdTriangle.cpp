@@ -21,11 +21,12 @@ struct RasterFwdTriangleParams {
     uint64_t out_rgb, out_depth, out_normal, out_T, out_last_ids;
     uint64_t dist_rgb, dist_depth, dist_normal, out_median;
     uint64_t score_io, out_max_blending;
+    uint64_t tri_dump;  // card t_a43bf628: debug arena, 0 = off
     uint32_t I, N, n_isects, width, height, tile_width, tile_height,
         macro_log2;
     uint32_t out_depth_on, h_stride, c_stride, _pad0;
 };
-static_assert(sizeof(RasterFwdTriangleParams) == 23 * 8 + 12 * 4,
+static_assert(sizeof(RasterFwdTriangleParams) == 24 * 8 + 12 * 4,
               "params layout must match the slang struct");
 
 // Mirrors RasterScoreIO in shaders/rasterize_fwd.slang (duplicated, not
@@ -194,6 +195,8 @@ std::tuple<
     // QUAL-5 C2: null when the caller leaves the accumulator off.
     p.out_max_blending = max_blending_bits.data_ptr()
         ? (uint64_t)max_blending_bits.data_ptr() : 0;
+    // Debug contributor dump (card t_a43bf628): engine-armed arena or 0.
+    p.tri_dump = g_triangle_fwd_dump.arena;
     p.I = (uint32_t)batch;
     // Triangle is non-packed only: gaussian_ids stays empty and the world
     // index is the flatten id modulo N (the eval3d convention).
