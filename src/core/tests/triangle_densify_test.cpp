@@ -1,7 +1,8 @@
 // Host-only unit test for TriangleDensify.h (TS-5b triangle densify math):
 // quaternion/rotmat conversion, vertex derivation round-trip, midpoint
-// subdivision and weighted sampling. No GPU / backend calls. Auto-globbed
-// into the host-side core test group; also builds standalone:
+// subdivision, weighted sampling and the host-side unclamped screen radius.
+// No GPU / backend calls. Auto-globbed into the host-side core test group;
+// also builds standalone:
 //   g++ -std=c++17 -O2 triangle_densify_test.cpp -o /tmp/tdt && /tmp/tdt
 //
 // Exit code 0 = all checks pass, 1 = a check failed.
@@ -249,6 +250,78 @@ static void test_screen_clip() {
           "mb prune: below marks, NaN never marks");
 }
 
+// ---------------------------------------------------------------------------
+// QUAL-7 P2: the host mirror of the shader's pre-clamp screen radius --
+// exact values, the off-screen reach the clamped decode hides, and the
+// cull/gate rejections (near plane, fully off-screen, degenerate span).
+// ---------------------------------------------------------------------------
+static void test_screen_radius_unclamped() {
+    using triangle_densify::tri_screen_radius_unclamped;
+    std::fprintf(stderr, "[unclamped-radius]\n");
+    // Identity world->camera, fx=fy=1000, cx=640, cy=360 at 1280x720:
+    // at z=2, u = 500x + 640 and v = 500y + 360.
+    const float vm_id[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    const float mean[3] = { 0.0f, 0.0f, 2.0f };
+    const float verts[3][3] = { { 0.002f, 0.0f, 2.0f },
+                                { -0.002f, 0.001f, 2.0f },
+                                { -0.002f, -0.001f, 2.0f } };
+    float r = 0.0f;
+    // hardness.y = 1 zeroes the shader's offset term: u spans [639, 641],
+    // v [359.5, 360.5] -> 0.5 * max(2/1000, 1/720) = 0.001.
+    CHECK(tri_screen_radius_unclamped(mean, verts, vm_id, 1000.0f, 1000.0f,
+                                      640.0f, 360.0f, 1.0f, 1280.0f, 720.0f,
+                                      &r) && std::fabs(r - 0.001f) < 1e-6f,
+          "identity camera: exact unclamped radius");
+    // hardness.y = 0 expands every side by dmax ~= 0.3904 px (det 2 over the
+    // edge-length sum): dx 2.7808, dy 1.7808 -> radius ~= 0.0013904.
+    CHECK(tri_screen_radius_unclamped(mean, verts, vm_id, 1000.0f, 1000.0f,
+                                      640.0f, 360.0f, 0.0f, 1280.0f, 720.0f,
+                                      &r) && std::fabs(r - 0.00139039f) < 2e-6f,
+          "hardness 0 widens the box by dmax");
+    // The P2 regression case: one vertex off the left edge. The clamped
+    // decode sees 2 px of u; the unclamped extent is 3 px -> 0.0015.
+    const float mean_off[3] = { -1.278f, 0.0f, 2.0f };
+    const float verts_off[3][3] = { { -1.282f, 0.0f, 2.0f },
+                                    { -1.276f, 0.001f, 2.0f },
+                                    { -1.276f, -0.001f, 2.0f } };
+    CHECK(tri_screen_radius_unclamped(mean_off, verts_off, vm_id, 1000.0f,
+                                      1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                      720.0f, &r) &&
+              std::fabs(r - 0.0015f) < 1e-6f,
+          "off-screen reach counts unclamped (3 px, not the clamped 2)");
+    // A 90 deg z-rotation consumes the vm rows: pC = (-y, x, z) maps the
+    // same triangle to u span 1, v span 2 -> 0.5 * (2/720).
+    const float vm_rot[16] = { 0, -1, 0, 0,  1, 0, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    CHECK(tri_screen_radius_unclamped(mean, verts, vm_rot, 1000.0f, 1000.0f,
+                                      640.0f, 360.0f, 1.0f, 1280.0f, 720.0f,
+                                      &r) && std::fabs(r - 0.00138889f) < 2e-6f,
+          "rotated viewmat: rows consumed in order");
+    // Culls: a vertex behind the near plane, a triangle fully off-screen,
+    // and a clamped span at or below the 1e-3 px degenerate floor.
+    const float verts_behind[3][3] = { { 0.002f, 0.0f, 2.0f },
+                                       { -0.002f, 0.001f, 2.0f },
+                                       { -0.002f, -0.001f, -1.0f } };
+    CHECK(!tri_screen_radius_unclamped(mean, verts_behind, vm_id, 1000.0f,
+                                       1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                       720.0f, &r),
+          "vertex behind the near plane rejects");
+    const float mean_out[3] = { -1.399f, 0.0f, 2.0f };
+    const float verts_out[3][3] = { { -1.4f, 0.0f, 2.0f },
+                                    { -1.398f, 0.001f, 2.0f },
+                                    { -1.398f, -0.001f, 2.0f } };
+    CHECK(!tri_screen_radius_unclamped(mean_out, verts_out, vm_id, 1000.0f,
+                                       1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                       720.0f, &r),
+          "fully off-screen rejects");
+    const float verts_tiny[3][3] = { { 0.0f, 0.0f, 2.0f },
+                                     { 1e-6f, 0.0f, 2.0f },
+                                     { 0.0f, 1e-6f, 2.0f } };
+    CHECK(!tri_screen_radius_unclamped(mean, verts_tiny, vm_id, 1000.0f,
+                                       1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                       720.0f, &r),
+          "sub-1e-3px clamped span rejects");
+}
+
 int main() {
     test_quat_rotmat();
     test_verts_row_roundtrip();
@@ -256,6 +329,7 @@ int main() {
     test_sampling();
     test_degenerate();
     test_screen_clip();
+    test_screen_radius_unclamped();
     if (g_fail == 0) {
         std::fprintf(stderr, "triangle_densify_test: all checks passed\n");
         return 0;

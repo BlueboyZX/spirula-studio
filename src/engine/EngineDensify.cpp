@@ -441,7 +441,13 @@ static void _tri_noise_step(int step, const DensifyConfig& cfg) {
 // QUAL-5 C1: the reference screen-size clip (opaque.py:125-135). Radii
 // come from this step's packed AABBs (fwd.aabb, [C,N]); oversize rows
 // shrink in log-scale space and boost their logit via the anneal shadow.
-static void _tri_screen_clip(const DensifyConfig& cfg, int64_t cur,
+
+// QUAL-7 P2 (TS-C1-CLAMP): the packed box is image-clamped, so off-screen
+// reach hides from it; the reference clips on UNCLAMPED extents
+// (eval3d.slang:95-110). PINHOLE+DistNone re-projects the vertices host-side.
+static void _tri_screen_clip(int step, const DensifyConfig& cfg, int64_t cur,
+                             const std::vector<float3>& means,
+                             const std::vector<float4>& quats,
                              std::vector<float3>& scales,
                              std::vector<float2>& hard) {
     const float limit = cfg.max_screen_size;
@@ -462,12 +468,45 @@ static void _tri_screen_clip(const DensifyConfig& cfg, int64_t cur,
     backend::memcpy_sync(intr.data(), engine().camera.intrins.data_ptr(),
                          (size_t)n_cams * sizeof(float4),
                          backend::MemcpyKind::DeviceToHost);
+    // QUAL-7 P2 gate: the host mirror is exact for PINHOLE + DistNone only
+    // (the receipt cameras); a stale camera table or a wide batch (the host
+    // loop is O(cur * n_cams)) keeps the clamped decode.
+    static bool s_unclamped_logged = false;
+    const bool unclamped =
+        engine().camera.model == CameraModelType::PINHOLE &&
+        engine().camera.distortion == CameraDistortionType::None &&
+        n_cams == (int64_t)engine().camera.num && n_cams <= 8;
+    if (!unclamped && !s_unclamped_logged) {
+        s_unclamped_logged = true;
+        std::fprintf(stderr,
+                     "[densify] step=%d clip-unclamped: off (model=%d distortion=%s "
+                     "cams=%lld num=%d) -- clamped decode\n",
+                     step, (int)engine().camera.model,
+                     engine().camera.distortion_str.c_str(),
+                     (long long)n_cams, engine().camera.num);
+    }
+    std::vector<float> vms;
+    if (unclamped) {
+        vms.resize((size_t)n_cams * 16);
+        backend::memcpy_sync(vms.data(), engine().camera.viewmats.data_ptr(),
+                             (size_t)n_cams * 16 * sizeof(float),
+                             backend::MemcpyKind::DeviceToHost);
+    }
     std::vector<int64_t> rows;
     std::vector<float> boosts;
     const float ix = (float)W * (1.0f / SS_AABB16_Q);
     const float iy = (float)H * (1.0f / SS_AABB16_Q);
+    int64_t fired = 0, clamped_would = 0, caught = 0;
     for (int64_t i = 0; i < cur; ++i) {
         float radius = 0.0f;
+        float applied = 0.0f;
+        float verts[3][3] = {};
+        const float3 m = means[(size_t)i];
+        if (unclamped) {
+            const float4 q = quats[(size_t)i];
+            const float3 s = scales[(size_t)i];
+            triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+        }
         for (int64_t c = 0; c < n_cams; ++c) {
             const uint2 a = boxes[(size_t)(c * cur + i)];
             const float fx = intr[(size_t)c].x;
@@ -478,10 +517,29 @@ static void _tri_screen_clip(const DensifyConfig& cfg, int64_t cur,
                 ((float)SS_AABB16_HI(a.y) - (float)SS_AABB16_LO(a.y)) * iy,
                 fx, fy, (float)W, (float)H);
             if (std::isfinite(r)) radius = std::max(radius, r);
+            // Only rows the device wrote a valid box for; a mirror rejection
+            // (float boundary, non-finite arithmetic) keeps this camera's
+            // clamped radius -- the QUAL-5 C1 behavior, per camera.
+            float use = r;
+            if (unclamped && (a.x != 0u || a.y != 0u)) {
+                const float4 it = intr[(size_t)c];
+                float ru = 0.0f;
+                if (triangle_densify::tri_screen_radius_unclamped(
+                        &m.x, verts, &vms[(size_t)c * 16],
+                        it.x, it.y, it.z, it.w, hard[(size_t)i].y,
+                        (float)W, (float)H, &ru))
+                    use = ru;
+            }
+            if (std::isfinite(use)) applied = std::max(applied, use);
+        }
+        if (unclamped) {
+            fired += applied > limit;
+            clamped_would += radius > limit;
+            caught += (applied > limit) && !(radius > limit);
         }
         // D=3: the reference adds scales.shape[-1] * log(o) (opaque.py:132).
         const float lg = triangle_densify::tri_screen_clip_log(
-            radius, limit, cfg.max_screen_size_clip_hardness);
+            applied, limit, cfg.max_screen_size_clip_hardness);
         if (!(lg > 0.0f)) continue;
         scales[(size_t)i].x -= lg;
         scales[(size_t)i].y -= lg;
@@ -489,6 +547,13 @@ static void _tri_screen_clip(const DensifyConfig& cfg, int64_t cur,
         rows.push_back(i);
         boosts.push_back(3.0f * lg);
     }
+    if (unclamped)
+        std::fprintf(stderr,
+                     "[densify] step=%d clip-unclamped: fired=%lld clamped_would=%lld "
+                     "caught=%lld n=%lld cams=%lld limit=%.3f\n",
+                     step, (long long)fired, (long long)clamped_would,
+                     (long long)caught, (long long)cur, (long long)n_cams,
+                     (double)limit);
     if (rows.empty()) return;
     engine_anneal_clip_boost(cur, hard.data(), rows.data(), boosts.data(),
                              (int64_t)rows.size(), cfg.triangle_anneal_floor);
@@ -566,7 +631,7 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         _tri_read_rows(cur, means, quats, scales, hard);
         // QUAL-5 C1: clip before the masks -- the reference's _update_state
         // clips before its densify reads the boosted opacities.
-        _tri_screen_clip(cfg, cur, scales, hard);
+        _tri_screen_clip(step, cfg, cur, means, quats, scales, hard);
         std::mt19937 rng = _tri_rng(step);
 
         // ---- masks (opaque.py :266-285), affine-map analogues --------------
