@@ -177,3 +177,7 @@ void coverage_steer_ramp_hardness(int step, int64_t cur, int64_t stop_step,
                  step, (long long)g_rows, (long long)g_fired,
                  (long long)g_applied, (long long)g_capped);
 }
+
+bool coverage_steer_in_seat_volume(const float* mean) {
+    return in_seat_volume(mean);
+}

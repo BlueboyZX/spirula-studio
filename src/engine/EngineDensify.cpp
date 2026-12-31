@@ -7,6 +7,7 @@
 #include "engine/EngineDebug.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
+#include "engine/ScaleOpacitySteer.h"
 #include "engine/TriangleDensify.h"
 #include "core/Env.h"
 #include "shaders/aabb16.h"
@@ -671,6 +672,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // Coverage steer (card t_521cadb2): region-priority hooks below;
         // OFF -> never called (structural baseline, one bool load).
         const bool cs_on = coverage_steer_enabled();
+        // Scale-opacity steer (card t_10637500): scale-floor ramp for
+        // in-volume sub-slat splats; OFF -> never called.
+        const bool so_on = scale_opacity_steer_enabled();
 
         // ---- masks (opaque.py :266-285), affine-map analogues --------------
         // Compared against the device (mapped) column, as the reference
@@ -694,6 +698,15 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                 reinterpret_cast<const float*>(quats.data()),
                 reinterpret_cast<const float*>(scales.data()),
                 reinterpret_cast<float*>(hard.data()), 2);
+        // Scale-opacity steer sf: bounded per-round scale ramp toward the
+        // one-slat edge for in-volume sub-slat splats, before the mask so
+        // promotion and draw weight judge with the ramped geometry.
+        if (so_on)
+            scale_opacity_steer_ramp(
+                step, cur, stop_step,
+                reinterpret_cast<const float*>(means.data()),
+                reinterpret_cast<const float*>(quats.data()),
+                reinterpret_cast<float*>(scales.data()));
         std::vector<int64_t> dead, alive;
         dead.reserve((size_t)cur / 4 + 16);
         alive.reserve((size_t)cur + 16);

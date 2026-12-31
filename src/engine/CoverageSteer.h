@@ -29,3 +29,7 @@ void coverage_steer_ramp_hardness(int step, int64_t cur, int64_t stop_step,
                                   const float* means, const float* quats,
                                   const float* scales, float* hard_x,
                                   int64_t hard_stride);
+
+// Frozen DEF-A membership test, exported for sibling modules (probe-4
+// reuse, no geometry fork). rad = module state (default 1.0 = exact DEF-A).
+bool coverage_steer_in_seat_volume(const float* mean);
