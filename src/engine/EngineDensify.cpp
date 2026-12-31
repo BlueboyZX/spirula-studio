@@ -1,6 +1,7 @@
 // Engine densification step (long-axis-split relocate/add, exploration noise).
 
 #include "engine/ContrastCap.h"
+#include "engine/ClusterSeedSteer.h"
 #include "engine/CoverageSteer.h"
 #include "engine/Engine.h"
 #include "engine/EngineCommon.h"
@@ -675,6 +676,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // Scale-opacity steer (card t_10637500): scale-floor ramp for
         // in-volume sub-slat splats; OFF -> never called.
         const bool so_on = scale_opacity_steer_enabled();
+        // Cluster-seed steer (card t_6385f208): void-adjacent sampling
+        // boost (+ gated scale ramp in MODE=both); OFF -> never called.
+        const bool css_on = cluster_seed_steer_enabled();
 
         // ---- masks (opaque.py :266-285), affine-map analogues --------------
         // Compared against the device (mapped) column, as the reference
@@ -703,6 +707,14 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // promotion and draw weight judge with the ramped geometry.
         if (so_on)
             scale_opacity_steer_ramp(
+                step, cur, stop_step,
+                reinterpret_cast<const float*>(means.data()),
+                reinterpret_cast<const float*>(quats.data()),
+                reinterpret_cast<float*>(scales.data()));
+        // Cluster-seed ramp (card t_6385f208): the a2 bounded scale ramp
+        // gated to the void-adjacent/seeded set; MODE=seed -> no-op.
+        if (css_on)
+            cluster_seed_steer_ramp_scales(
                 step, cur, stop_step,
                 reinterpret_cast<const float*>(means.data()),
                 reinterpret_cast<const float*>(quats.data()),
@@ -772,6 +784,13 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // in-volume splats before both sampling channels read it.
         if (cs_on)
             coverage_steer_boost_probs(
+                step, cur,
+                reinterpret_cast<const float*>(means.data()),
+                probs.data());
+        // Cluster-seed boost (card t_6385f208): the a1 void-adjacent
+        // sampling boost, before both sampling channels read probs.
+        if (css_on)
+            cluster_seed_steer_boost_probs(
                 step, cur,
                 reinterpret_cast<const float*>(means.data()),
                 probs.data());
