@@ -167,3 +167,48 @@ complete. Measured negatives are first-class verdicts.
    G0 smoke verifies the visit counters are populated.)
 2. Kill criteria fire on A1 -> A2 = cf strength sweep only (section 2).
 3. GPU contention -> free-memory receipt protocol (section 6).
+
+## 9. P1 addendum — fallback 1 ACTIVATED (G0 smoke findings)
+
+The 7500-iter flag-ON smoke (G0) produced two findings that activate
+fallback 1; the v2 mechanism below replaces the section-3 grid design.
+
+**Finding 1 — visibility signal dead in this recipe.** The engine visit
+counters (engine().optim.visit_counters, allocated at EngineOptim.cpp:413,
+SplatVisitState bit layout) read ALL-ZERO at every refine round (steps
+500-1000, >=100k rows each): `vis=0` in every cf telemetry line. The
+write-path gating lives outside the card's file family (TrainerCore /
+EngineOptim / kernel setup), so the signal is not extractable at densify
+time within scope. The visibility term is dropped; region membership
+replaces it.
+
+**Finding 2 — grid overflow crash (fixed by removal).** The v1 uniform grid
+computed `total = dims[0]*dims[1]*dims[2]` in int64; an outlier-mean round
+overflowed the product to a wrapped value, the 16M-cell guard missed it, and
+`g_counts.resize((size_t)total)` threw "vector too long" at step 1100. The
+grid machinery is removed entirely in v2 (no allocation, no overflow
+surface). Lesson recorded for receipts.
+
+**v2 mechanism — seat-volume region priority (fallback 1, verbatim):**
+
+- Region: the frozen DEF-A seat volume (phase14 seat_volume_geom.json —
+  triangulated seat centre C=(0.7474, 1.1352, 0.0191), PCA axes, per-axis
+  std). Membership mirrors p1_seat_volume.py exactly: |proj_major| <=
+  rad x 1.0 x std_major, |proj_mid| <= rad x 1.0 x std_mid, |proj_minor|
+  <= rad x 1.5 x std_minor, rad default 1.0 = exact DEF-A.
+- cf: fire = in-volume -> probs[i] *= boost (draw-priority for the
+  under-allocated region; the receipts' mechanism-(a) lever).
+- sp: fire = in-volume AND max_edge < edge AND step >= late_frac x
+  stop_step -> bounded hardness-logit ramp (the receipts' mechanism-(c)
+  lever, sub-slat promotion).
+- No visibility gate: DEF-A is view-independent; DIAG-SEAT's ~25%
+  occlusion component means some boosted splats are bicycle-occluded from
+  some views — bounded waste, kill criteria guard the outcome.
+
+**Knob table delta** (overrides section 3): COVERAGE_STEER_CELL and
+COVERAGE_STEER_POP_FRAC removed (grid gone); COVERAGE_STEER_RAD added
+(default 1.0); COVERAGE_STEER_EDGE default 0.02 -> 0.04 = one slat width in
+world units, receipts-faithful (q7 DEF-A tri_max_edge p50 0.0247, p75
+0.0530; edge < 0.04 selects the sub-slat majority, 73.7% per phase14).
+All other defaults unchanged. Telemetry lines: cf prints rows/in_vol/fire/
+boost; sp prints rows/fired/applied/capped.

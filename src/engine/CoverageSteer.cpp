@@ -5,7 +5,6 @@
 #include "engine/TriangleDensify.h"
 
 #include "core/Env.h"
-#include "core/SplatVisitState.h"
 
 #include <algorithm>
 #include <cmath>
@@ -20,9 +19,8 @@ namespace {
 struct Params {
     std::string mode = "cf";
     float boost = 4.0f;
-    float cell = 0.05f;
-    float pop_frac = 0.25f;
-    float edge = 0.02f;
+    float rad = 1.0f;
+    float edge = 0.04f;
     float late_frac = 0.3f;
     float op_rate = 0.05f;
     float op_cap = 1.5f;
@@ -30,15 +28,23 @@ struct Params {
 
 Params g_p;
 bool g_ready = false;
-bool g_visit_warned = false;
-bool g_grid_warned = false;
 
 // Per-round telemetry (reset at each hook entry).
-int64_t g_vis = 0, g_fired = 0, g_applied = 0, g_capped = 0, g_cells = 0;
-double g_med_pop = 0.0;
+int64_t g_rows = 0, g_fired = 0, g_applied = 0, g_capped = 0;
 
-// Reusable cf grid scratch.
-std::vector<int32_t> g_counts;
+// Frozen DEF-A seat volume (phase14 seat_volume_geom.json): centre, PCA axes
+// (major/mid/minor rows), per-axis std. Membership mirrors p1_seat_volume.py:
+// |proj| <= rad * (1.0, 1.0, 1.5) * std.
+const float kSeatC[3] = { 0.7473748759417944f, 1.1351553368815333f,
+                          0.0191344545678955f };
+const float kSeatAxes[3][3] = {
+    { -0.7919339930051329f, -0.5360515033309543f, -0.2923855955746960f },
+    { -0.2820809170903307f, -0.1035071856721735f, 0.9537906577062414f },
+    { -0.5415449260554696f, 0.8378156409920082f, -0.0692390408131581f },
+};
+const float kSeatStd[3] = { 0.3556842349954645f, 0.2172161886171133f,
+                            0.1600740992508719f };
+const float kSeatRad[3] = { 1.0f, 1.0f, 1.5f };
 
 float env_f(const char* suffix, float def) {
     const char* v = spirula::env(suffix);
@@ -57,12 +63,15 @@ void require_positive(const char* suffix, float v) {
                                  " must be finite and > 0");
 }
 
-void warn_no_visit() {
-    if (g_visit_warned) return;
-    g_visit_warned = true;
-    std::fprintf(stderr,
-                 "[coverage-steer] warning: visit counters unavailable; "
-                 "steering skipped\n");
+bool in_seat_volume(const float* m) {
+    const float rel[3] = { m[0] - kSeatC[0], m[1] - kSeatC[1], m[2] - kSeatC[2] };
+    for (int j = 0; j < 3; ++j) {
+        if (!std::isfinite(m[j])) return false;
+        const float proj = rel[0] * kSeatAxes[j][0] + rel[1] * kSeatAxes[j][1] +
+                           rel[2] * kSeatAxes[j][2];
+        if (std::fabs(proj) > g_p.rad * kSeatRad[j] * kSeatStd[j]) return false;
+    }
+    return true;
 }
 
 // Max world-space edge of a splat triangle (same vertex math as the densify
@@ -90,28 +99,24 @@ void configure() {
         throw std::runtime_error("coverage-steer: SS_COVERAGE_STEER_MODE must be "
                                  "cf or sp, got '" + g_p.mode + "'");
     g_p.boost = env_f("COVERAGE_STEER_BOOST", g_p.boost);
-    g_p.cell = env_f("COVERAGE_STEER_CELL", g_p.cell);
-    g_p.pop_frac = env_f("COVERAGE_STEER_POP_FRAC", g_p.pop_frac);
+    g_p.rad = env_f("COVERAGE_STEER_RAD", g_p.rad);
     g_p.edge = env_f("COVERAGE_STEER_EDGE", g_p.edge);
     g_p.late_frac = env_f("COVERAGE_STEER_LATE_FRAC", g_p.late_frac);
     g_p.op_rate = env_f("COVERAGE_STEER_OP_RATE", g_p.op_rate);
     g_p.op_cap = env_f("COVERAGE_STEER_OP_CAP", g_p.op_cap);
     require_positive("COVERAGE_STEER_BOOST", g_p.boost);
-    require_positive("COVERAGE_STEER_CELL", g_p.cell);
+    require_positive("COVERAGE_STEER_RAD", g_p.rad);
     require_positive("COVERAGE_STEER_EDGE", g_p.edge);
     require_positive("COVERAGE_STEER_LATE_FRAC", g_p.late_frac);
     require_positive("COVERAGE_STEER_OP_RATE", g_p.op_rate);
     require_positive("COVERAGE_STEER_OP_CAP", g_p.op_cap);
-    if (!std::isfinite(g_p.pop_frac) || g_p.pop_frac < 0.0f)
-        throw std::runtime_error("coverage-steer: SS_COVERAGE_STEER_POP_FRAC must "
-                                 "be finite and >= 0");
     if (g_p.late_frac > 1.0f)
         throw std::runtime_error("coverage-steer: SS_COVERAGE_STEER_LATE_FRAC must "
                                  "be <= 1");
     std::fprintf(stderr,
-                 "[coverage-steer] configured: mode=%s boost=%.2f cell=%.3f "
-                 "pop_frac=%.2f edge=%.3f late_frac=%.2f op_rate=%.3f op_cap=%.2f\n",
-                 g_p.mode.c_str(), g_p.boost, g_p.cell, g_p.pop_frac, g_p.edge,
+                 "[coverage-steer] configured: mode=%s boost=%.2f rad=%.2f "
+                 "edge=%.3f late_frac=%.2f op_rate=%.3f op_cap=%.2f\n",
+                 g_p.mode.c_str(), g_p.boost, g_p.rad, g_p.edge,
                  g_p.late_frac, g_p.op_rate, g_p.op_cap);
 }
 
@@ -128,115 +133,32 @@ bool coverage_steer_enabled() {
 
 void coverage_steer_boost_probs(int step, int64_t cur, const float* means,
                                 const float* quats, const float* scales,
-                                float* probs, const uint32_t* visit) {
+                                float* probs) {
     if (g_p.mode != "cf" || cur <= 0) return;
-    if (!visit) { warn_no_visit(); return; }
-    g_vis = g_fired = g_cells = 0;
-    g_med_pop = 0.0;
-
-    // World-space bounds of the means; NaN means drop the population term.
-    float mn[3] = { INFINITY, INFINITY, INFINITY };
-    float mx[3] = { -INFINITY, -INFINITY, -INFINITY };
+    g_rows = g_fired = 0;
     for (int64_t i = 0; i < cur; ++i) {
-        for (int j = 0; j < 3; ++j) {
-            const float v = means[(size_t)i * 3 + (size_t)j];
-            mn[j] = std::min(mn[j], v);
-            mx[j] = std::max(mx[j], v);
-        }
-    }
-    bool grid_ok = true;
-    for (int j = 0; j < 3; ++j)
-        if (!std::isfinite(mn[j]) || !std::isfinite(mx[j])) grid_ok = false;
-    int64_t dims[3] = { 1, 1, 1 };
-    int64_t total = 1;
-    if (grid_ok) {
-        for (int j = 0; j < 3; ++j) {
-            dims[j] = std::max<int64_t>(
-                (int64_t)std::ceil((mx[j] - mn[j]) / g_p.cell) + 1, 1);
-            total *= dims[j];
-        }
-        // 16M-cell guard: over cap -> population term off, extent only.
-        if (total > 16000000) {
-            grid_ok = false;
-            if (!g_grid_warned) {
-                g_grid_warned = true;
-                std::fprintf(stderr,
-                             "[coverage-steer] warning: grid %lld cells over cap; "
-                             "population term off (extent term only)\n",
-                             (long long)total);
-            }
-        }
-    }
-
-    std::vector<int64_t> cell_idx((size_t)cur, -1);
-    std::vector<float> edge((size_t)cur, 0.0f);
-    for (int64_t i = 0; i < cur; ++i) {
-        const float* m = means + (size_t)i * 3;
-        edge[(size_t)i] = max_edge_of(m, quats + (size_t)i * 4,
-                                      scales + (size_t)i * 3);
-        if (!grid_ok) continue;
-        int64_t c[3];
-        bool ok = true;
-        for (int j = 0; j < 3; ++j) {
-            if (!std::isfinite(m[j])) { ok = false; break; }
-            const int64_t v = (int64_t)std::floor((m[j] - mn[j]) / g_p.cell);
-            c[j] = std::min<int64_t>(std::max<int64_t>(v, 0), dims[j] - 1);
-        }
-        if (ok) cell_idx[(size_t)i] = (c[0] * dims[1] + c[1]) * dims[2] + c[2];
-    }
-
-    double med_pop = 0.0;
-    if (grid_ok) {
-        if ((int64_t)g_counts.size() != total) g_counts.resize((size_t)total);
-        std::fill(g_counts.begin(), g_counts.end(), 0);
-        for (int64_t i = 0; i < cur; ++i)
-            if (cell_idx[(size_t)i] >= 0)
-                ++g_counts[(size_t)cell_idx[(size_t)i]];
-        std::vector<int32_t> nz;
-        for (int32_t c : g_counts)
-            if (c > 0) nz.push_back(c);
-        g_cells = (int64_t)nz.size();
-        if (!nz.empty()) {
-            std::nth_element(nz.begin(), nz.begin() + nz.size() / 2, nz.end());
-            med_pop = (double)nz[nz.size() / 2];
-        }
-    }
-    g_med_pop = med_pop;
-    const double pop_floor = g_p.pop_frac * med_pop;
-
-    for (int64_t i = 0; i < cur; ++i) {
-        if (visit_renders(visit[(size_t)i]) == 0) continue;
-        ++g_vis;
-        bool fire = false;
-        if (grid_ok && cell_idx[(size_t)i] >= 0 &&
-            (double)g_counts[(size_t)cell_idx[(size_t)i]] < pop_floor)
-            fire = true;
-        if (!fire && std::isfinite(edge[(size_t)i]) && edge[(size_t)i] < g_p.edge)
-            fire = true;
-        if (!fire) continue;
+        ++g_rows;
+        if (!in_seat_volume(means + (size_t)i * 3)) continue;
         ++g_fired;
         probs[(size_t)i] *= g_p.boost;
     }
     std::fprintf(stderr,
-                 "[coverage-steer] step=%d mode=cf rows=%lld vis=%lld fired=%lld "
-                 "fire=%.3f cells=%lld med_pop=%.1f boost=%.2f\n",
-                 step, (long long)cur, (long long)g_vis, (long long)g_fired,
-                 g_vis > 0 ? (double)g_fired / (double)g_vis : 0.0,
-                 (long long)g_cells, g_med_pop, g_p.boost);
+                 "[coverage-steer] step=%d mode=cf rows=%lld in_vol=%lld fire=%.4f "
+                 "boost=%.2f\n",
+                 step, (long long)g_rows, (long long)g_fired,
+                 g_rows > 0 ? (double)g_fired / (double)g_rows : 0.0, g_p.boost);
 }
 
 void coverage_steer_ramp_hardness(int step, int64_t cur, int64_t stop_step,
                                   const float* means, const float* quats,
                                   const float* scales, float* hard_x,
-                                  int64_t hard_stride, const uint32_t* visit) {
+                                  int64_t hard_stride) {
     if (g_p.mode != "sp" || cur <= 0 || stop_step <= 0) return;
     if (step < (int64_t)(g_p.late_frac * (double)stop_step)) return;
-    if (!visit) { warn_no_visit(); return; }
-    g_vis = g_fired = g_applied = g_capped = 0;
-
+    g_rows = g_fired = g_applied = g_capped = 0;
     for (int64_t i = 0; i < cur; ++i) {
-        if (visit_renders(visit[(size_t)i]) == 0) continue;
-        ++g_vis;
+        ++g_rows;
+        if (!in_seat_volume(means + (size_t)i * 3)) continue;
         const float me = max_edge_of(means + (size_t)i * 3,
                                      quats + (size_t)i * 4,
                                      scales + (size_t)i * 3);
@@ -251,9 +173,8 @@ void coverage_steer_ramp_hardness(int step, int64_t cur, int64_t stop_step,
         ++g_applied;
     }
     std::fprintf(stderr,
-                 "[coverage-steer] step=%d mode=sp rows=%lld vis=%lld fired=%lld "
-                 "fire=%.3f applied=%lld capped=%lld\n",
-                 step, (long long)cur, (long long)g_vis, (long long)g_fired,
-                 g_vis > 0 ? (double)g_fired / (double)g_vis : 0.0,
+                 "[coverage-steer] step=%d mode=sp rows=%lld fired=%lld "
+                 "applied=%lld capped=%lld\n",
+                 step, (long long)g_rows, (long long)g_fired,
                  (long long)g_applied, (long long)g_capped);
 }
