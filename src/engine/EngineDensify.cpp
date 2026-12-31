@@ -1,6 +1,7 @@
 // Engine densification step (long-axis-split relocate/add, exploration noise).
 
 #include "engine/ContrastCap.h"
+#include "engine/CoverageSteer.h"
 #include "engine/Engine.h"
 #include "engine/EngineCommon.h"
 #include "engine/EngineDebug.h"
@@ -667,6 +668,17 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // clips before its densify reads the boosted opacities.
         _tri_screen_clip(step, cfg, cur, means, quats, scales, hard);
         std::mt19937 rng = _tri_rng(step);
+        // Coverage steer (card t_521cadb2): one visit-counter read feeds both
+        // hooks below; OFF -> no read, no hooks (structural baseline).
+        const bool cs_on = coverage_steer_enabled();
+        std::vector<uint32_t> cs_visit;
+        if (cs_on && engine().optim.visit_counters.data_ptr() != nullptr) {
+            cs_visit.resize((size_t)cur);
+            backend::memcpy_sync(cs_visit.data(),
+                                 engine().optim.visit_counters.data_ptr(),
+                                 (size_t)cur * sizeof(uint32_t),
+                                 backend::MemcpyKind::DeviceToHost);
+        }
 
         // ---- masks (opaque.py :266-285), affine-map analogues --------------
         // Compared against the device (mapped) column, as the reference
@@ -681,6 +693,16 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         const float floater_a = (f > 0.0f && f < kTriGradualPruneOpacity)
             ? f + kTriMinOpacityScale * std::max(1.0f - f / kTriGradualPruneOpacity, 0.0f)
             : -1.0f;
+        // Coverage steer sp (card t_521cadb2): bounded late ramp for visible
+        // sub-feature splats, before the mask so promotion is judged with it.
+        if (cs_on)
+            coverage_steer_ramp_hardness(
+                step, cur, stop_step,
+                reinterpret_cast<const float*>(means.data()),
+                reinterpret_cast<const float*>(quats.data()),
+                reinterpret_cast<const float*>(scales.data()),
+                reinterpret_cast<float*>(hard.data()), 2,
+                cs_visit.empty() ? nullptr : cs_visit.data());
         std::vector<int64_t> dead, alive;
         dead.reserve((size_t)cur / 4 + 16);
         alive.reserve((size_t)cur + 16);
@@ -742,6 +764,16 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             const float raw = f < 1.0f ? (hx - f) / (1.0f - f) : hx;
             probs[(size_t)i] = (1.0f / (1.0f + std::exp(-raw))) * me;
         }
+        // Coverage steer cf (card t_521cadb2): boost the draw weight of
+        // visible under-covered splats before both sampling channels read it.
+        if (cs_on)
+            coverage_steer_boost_probs(
+                step, cur,
+                reinterpret_cast<const float*>(means.data()),
+                reinterpret_cast<const float*>(quats.data()),
+                reinterpret_cast<const float*>(scales.data()),
+                probs.data(),
+                cs_visit.empty() ? nullptr : cs_visit.data());
 
         // ---- relocate: subdivision into the dead slots ----------------------
         int64_t n_reloc = 0;
