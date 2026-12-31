@@ -154,3 +154,35 @@ baseline). Feature string `CLUSTER_SEED_STEER` in binary (identity grep).
   invocation `--disable-viewer 1 --keep-viewer-alive 0`.
 - Bank: `phase19/` (runs/arms/logs/analysis/renders/scripts) + sha256
   manifests (LF-safe).
+## P3 verdict addendum (2026-12-31, card t_6385f208)
+
+Campaign complete (3x30k arms, all rc=0; G0 renderer gate PASS both
+legs -- rebuilt harness byte-reproduces e5c2155f... EXACT). Verdicts
+are CANDIDATES pending Master's in-visor verification (standing rule):
+
+- a0 (control/null): CONTROL REPRODUCED -- PSNR avg25 22.1945 (22.10
+  +/-0.2), hole present (rho@0.12 0.1878, below bar at every sweep
+  scale).
+- a1 (direct-claim, seed boost x32 @ rad 0.08): PARTIAL -- rho@0.12
+  0.3390 over the 0.25 bar (primary E; below at E=0.08), footprint
+  pop 3.2x control (48->155), lifecycle floor not crossed, hole
+  structurally present at th=105. Expected shape (placement-alone
+  refuted by probe-3).
+- a2 (direct-claim, seed + ramp): PARTIAL -- rho@0.12 1.4727 (5.9x
+  bar, stable across the E-sweep), footprint pop 7.1x a1 / 23x
+  control (1107), lifecycle floor CROSSED + sustained (2/7/197/1107),
+  hole structurally present at th=105 (marginally least open; best-
+  covered seat at th=120).
+- Combo (a2 vs a1): scale-ramp-adds-bridging on the density channel
+  (rho 4.34x, pop 7.14x, floor crossed only by a2). Caveat: the 2D
+  structural channel has NOT confirmed hole closure at th=105 --
+  density-vs-structural divergence reported honestly (bank report
+  §4); Master's in-visor check is the arbiter.
+- a3: INFRA-BOUND (dropped with receipt, §3 above).
+
+Kill checks: bench streaks DOWN on both arms (bench_union 4108 ->
+3178/3177 at th=161.5); PSNR |delta| <= 0.049 dB; canopy_vivid a2
+1.083x a0 (side observation, below the 1.25x bar, disclosed with
+numbers). Bank: M:/Projects/spirula-quality/phase19/ (report.md +
+receipts.md + 496-file sha256 manifest). Verification package:
+tight crops th=105/120 + composite (phase19/renders/).
