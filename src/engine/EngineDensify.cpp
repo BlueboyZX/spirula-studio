@@ -761,8 +761,6 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             coverage_steer_boost_probs(
                 step, cur,
                 reinterpret_cast<const float*>(means.data()),
-                reinterpret_cast<const float*>(quats.data()),
-                reinterpret_cast<const float*>(scales.data()),
                 probs.data());
 
         // ---- relocate: subdivision into the dead slots ----------------------

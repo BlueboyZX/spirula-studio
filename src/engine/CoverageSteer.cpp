@@ -132,7 +132,6 @@ bool coverage_steer_enabled() {
 }
 
 void coverage_steer_boost_probs(int step, int64_t cur, const float* means,
-                                const float* quats, const float* scales,
                                 float* probs) {
     if (g_p.mode != "cf" || cur <= 0) return;
     g_rows = g_fired = 0;

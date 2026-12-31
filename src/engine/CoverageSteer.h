@@ -17,9 +17,8 @@
 bool coverage_steer_enabled();
 
 // cf mode: probs[i] *= boost for rows whose mean is inside the DEF-A seat
-// volume (radius x rad). means/quats/scales stride 3/4/3 (densify layouts).
+// volume (radius x rad). means stride 3 (densify layout).
 void coverage_steer_boost_probs(int step, int64_t cur, const float* means,
-                                const float* quats, const float* scales,
                                 float* probs);
 
 // sp mode: past late_frac * stop_step, ramp the hardness logit
