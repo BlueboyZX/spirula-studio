@@ -863,6 +863,8 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     cfg.densify.max_screen_size               = c.max_screen_size;
     cfg.densify.max_screen_size_clip_hardness = c.max_screen_size_clip_hardness;
     cfg.densify.clip_screen_size_at_refine    = c.max_screen_size_penalty > 0.0f;
+    cfg.densify.triangle_extent_cap           = c.triangle_extent_cap;
+    cfg.densify.triangle_extent_cap_value     = c.triangle_extent_cap_value;
     // QUAL-5 C2: the epoch gate counts dataset cameras, triangle only.
     cfg.densify.n_train_cameras =
         (c.primitive == "triangle") ? st.train_cameras : 0;

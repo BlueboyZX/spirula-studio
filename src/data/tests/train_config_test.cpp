@@ -505,6 +505,26 @@ static void triangle_ch_options() {
           "triangle_ch_enable: off reaches the optimizer config (ch gate dead)");
 }
 
+static void triangle_extent_cap_options() {
+    TrainConfig cfg;
+    check(!cfg.triangle_extent_cap,
+          "triangle_extent_cap defaults off (probe, backward compatible)");
+    check(cfg.triangle_extent_cap_value > 0.0f,
+          "triangle_extent_cap_value defaults positive (T_large)");
+    spirula::RunState st;
+    check(!spirula::build_step_config(cfg, st, 0).densify.triangle_extent_cap,
+          "triangle_extent_cap: off reaches the densify config (cap dead)");
+    train_config_from_json(json_parse(R"({"triangle_extent_cap": true, "triangle_extent_cap_value": 0.5})"), cfg);
+    check(cfg.triangle_extent_cap,
+          "triangle_extent_cap on loads from a saved config");
+    check(std::fabs(cfg.triangle_extent_cap_value - 0.5f) < 1e-6f,
+          "triangle_extent_cap_value loads from a saved config");
+    check(spirula::build_step_config(cfg, st, 0).densify.triangle_extent_cap,
+          "triangle_extent_cap: on reaches the densify config");
+    check(std::fabs(spirula::build_step_config(cfg, st, 0).densify.triangle_extent_cap_value - 0.5f) < 1e-6f,
+          "triangle_extent_cap_value: value reaches the densify config");
+}
+
 static void step_config_loss_map_gating() {
     TrainConfig cfg;
     spirula::RunState st;
@@ -614,6 +634,7 @@ int main(int argc, char** argv) {
     speed_options();
     sh_relative_step_options();
     triangle_ch_options();
+    triangle_extent_cap_options();
     step_config_loss_map_gating();
     validation_and_early_stop_options();
     if (failures) return 1;

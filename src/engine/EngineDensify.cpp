@@ -589,6 +589,50 @@ static void _tri_screen_clip(int step, const DensifyConfig& cfg, int64_t cur,
                              (int64_t)rows.size(), cfg.triangle_anneal_floor);
 }
 
+// World-space extent cap (card t_1695898d, ts-probe-extent-cap branch;
+// experimental, default OFF). World analog of the screen clip above, keyed on
+// the max WORLD-space edge (the same quantity the densify probs use,
+// :760-782) instead of the screen radius: each refine round, any triangle
+// whose max world edge exceeds the cap is shrunk to the cap by a uniform
+// common shift of the three log-scale columns (a common shift scales both
+// parked-scale edges by e^delta and leaves the parked sz invariant --
+// TriangleDensify.h:69-88). The "shrink existing splats" application point:
+// it acts on current extent, so it reaches the born-large canopy class
+// (phase24: born_large 0.872, never_split 0.825) a pure growth-cap would
+// miss. Geometry-only: no anneal-shadow logit boost. OFF -> early return,
+// byte-identical baseline (one bool load).
+static void _tri_extent_cap(int step, const DensifyConfig& cfg, int64_t cur,
+                            const std::vector<float3>& means,
+                            const std::vector<float4>& quats,
+                            std::vector<float3>& scales) {
+    const float cap = cfg.triangle_extent_cap_value;
+    if (!cfg.triangle_extent_cap || !(cap > 0.0f) || cur <= 0) return;
+    int64_t fired = 0;
+    for (int64_t i = 0; i < cur; ++i) {
+        const float3 m = means[(size_t)i];
+        const float4 q = quats[(size_t)i];
+        const float3 s = scales[(size_t)i];
+        float verts[3][3];
+        triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+        float me = 0.0f;
+        for (int a = 0; a < 3; ++a) {
+            const int b = (a + 1) % 3;
+            const float dx = verts[a][0] - verts[b][0];
+            const float dy = verts[a][1] - verts[b][1];
+            const float dz = verts[a][2] - verts[b][2];
+            me = std::max(me, std::sqrt(dx * dx + dy * dy + dz * dz));
+        }
+        if (!std::isfinite(me) || !(me > cap)) continue;
+        const float d = std::log(cap / me);   // < 0: uniform common shift
+        scales[(size_t)i].x += d;
+        scales[(size_t)i].y += d;
+        scales[(size_t)i].z += d;
+        ++fired;
+    }
+    std::fprintf(stderr, "[extent-cap] step=%d fired=%lld n=%lld cap=%.4f\n",
+                 step, (long long)fired, (long long)cur, (double)cap);
+}
+
 // QUAL-5 C2: rows an epoch boundary marked for the next refine round's dead
 // set. Cleared when consumed and at the warmup reset.
 static std::vector<int64_t> s_mb_pending;
@@ -669,6 +713,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // QUAL-5 C1: clip before the masks -- the reference's _update_state
         // clips before its densify reads the boosted opacities.
         _tri_screen_clip(step, cfg, cur, means, quats, scales, hard);
+        // World-space extent cap (card t_1695898d): shrink oversize world
+        // edges to the cap; OFF -> no-op (byte-identical baseline).
+        _tri_extent_cap(step, cfg, cur, means, quats, scales);
         std::mt19937 rng = _tri_rng(step);
         // Coverage steer (card t_521cadb2): region-priority hooks below;
         // OFF -> never called (structural baseline, one bool load).

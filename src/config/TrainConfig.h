@@ -306,6 +306,13 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, contrast_cap_r_hi, 3.0f, "detail", "expert", "")                \
     X(std::string, contrast_cap_gt_image, "", "detail", "expert", "<data>/<file>") \
                                                                              \
+    /* World-space extent cap (card t_1695898d, ts-probe-extent-cap
+       branch -- experimental, default OFF): cap the triangle max world
+       edge at each densify refine round; see _tri_extent_cap in
+       EngineDensify.cpp. */ \
+    X(bool, triangle_extent_cap, false, "detail", "expert", "")               \
+    X(float, triangle_extent_cap_value, 1.2874f, "detail", "expert", "")      \
+                                                                             \
     /* ==== loss -- how the render is compared against the photo ==== */     \
     X(float, ssim_lambda, 0.2f, "loss", "basic", "")                         \
     X(std::string, perceptual_loss, "ssim_blur_tolerant", "loss", "advanced", "ssim|ssim_blur_tolerant|s_cielab|flip") \

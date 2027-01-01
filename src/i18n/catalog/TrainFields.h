@@ -623,6 +623,17 @@ SS_MSG_EN(contrast_cap_gt_image,
     "Contrast-cap GT image");
 SS_MSG_EN(contrast_cap_gt_image_help,
     "GT image paired with poses_bounds row 0 (relative to --data). Empty = first sorted image under <data>/<image_dir> (bicycle: _DSC8679.JPG).");
+// World-space extent cap (ts-probe-extent-cap branch): English-only entries
+// via SS_MSG_EN -- experimental flag, not part of the translated surface yet
+// (card t_1695898d).
+SS_MSG_EN(triangle_extent_cap,
+    "World-space extent cap (experimental)");
+SS_MSG_EN(triangle_extent_cap_help,
+    "Cap the triangle max world edge at each densify refine round: triangles wider than the value are shrunk to it. World-space (view-independent); reaches the born-large canopy class. Needs --primitive triangle.");
+SS_MSG_EN(triangle_extent_cap_value,
+    "World-space extent cap value");
+SS_MSG_EN(triangle_extent_cap_value_help,
+    "Max triangle world-space edge (default 1.2874 = T_large, the phase24 large-canopy boundary). Splats above it are shrunk to it each refine round.");
 SS_MSG(finish_command,
     EN("Command to run at the end"), JA("終了時に実行するコマンド"),
     ZH_HANS("结束时运行的命令"), ZH_HANT("結束時執行的命令"),

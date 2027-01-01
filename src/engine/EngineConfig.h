@@ -252,6 +252,10 @@ struct DensifyConfig {
     // backstop: the penalty needs room to find a balance above the limit,
     // and a same-step split is what pays for the shrink.
     bool  clip_screen_size_at_refine    = false;
+    // World-space extent cap (card t_1695898d, ts-probe-extent-cap): cap the
+    // triangle max world edge at each refine round; triangle_extent_cap gates.
+    bool  triangle_extent_cap           = false;
+    float triangle_extent_cap_value     = 0.0f;
     // QUAL-5 C2: dataset train-camera count driving the epoch-boundary
     // visibility prune; 0 disables it (reference: info["n_train"]).
     int64_t n_train_cameras             = 0;
