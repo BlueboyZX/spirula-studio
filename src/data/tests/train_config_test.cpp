@@ -493,6 +493,18 @@ static void sh_relative_step_options() {
           "colour trust region runs from 1e-4 to 1e-8");
 }
 
+static void triangle_ch_options() {
+    TrainConfig cfg;
+    check(cfg.triangle_ch_enable, "triangle_ch_enable defaults on (backward compatible)");
+    spirula::RunState st;
+    check(spirula::build_step_config(cfg, st, 0).optim.triangle_ch_enable,
+          "triangle_ch_enable: on reaches the optimizer config");
+    train_config_from_json(json_parse(R"({"triangle_ch_enable": false})"), cfg);
+    check(!cfg.triangle_ch_enable, "triangle_ch_enable off loads from a saved config");
+    check(!spirula::build_step_config(cfg, st, 0).optim.triangle_ch_enable,
+          "triangle_ch_enable: off reaches the optimizer config (ch gate dead)");
+}
+
 static void step_config_loss_map_gating() {
     TrainConfig cfg;
     spirula::RunState st;
