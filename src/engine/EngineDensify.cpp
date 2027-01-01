@@ -732,6 +732,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                     medials[(size_t)k] = TriChild{ { mean[0], mean[1], mean[2] },
                                                    { quat[0], quat[1], quat[2], quat[3] },
                                                    { scale[0], scale[1], scale[2] } };
+                // Stride invariant (probe-9 class): corners store at block
+                // stride ns; Pass-2 reads at THIS stride (knob-lane fix
+                // 28194116). Guard: src/engine/tests/densify_stride_test.cpp.
                 for (int b = 0; b < 3; ++b) {
                     const size_t idx = (size_t)b * (size_t)ns + (size_t)k;
                     ok[idx] = triangle_densify::row_from_verts(
@@ -750,6 +753,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                 const int64_t P = sampled[(size_t)(i % ns)];
                 const int b = (int)(i / ns);
                 const size_t idx = (size_t)b * (size_t)ns + (size_t)(i % ns);
+                // Block order above is the stride invariant: idx == i, so every
+                // read lands on a Pass-1-written slot (probe-9 class; knob-lane
+                // fix 28194116; guard: src/engine/tests/densify_stride_test.cpp).
                 if (ok[idx]) {
                     means[(size_t)d] = float3{ corners[idx].mean[0], corners[idx].mean[1],
                                                corners[idx].mean[2] };
@@ -815,6 +821,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                         medials[(size_t)k] = TriChild{ { mean[0], mean[1], mean[2] },
                                                        { quat[0], quat[1], quat[2], quat[3] },
                                                        { scale[0], scale[1], scale[2] } };
+                    // Same stride invariant as relocate (probe-9 class): corners
+                    // store at block stride n_gs; Pass-2 reads at this stride.
+                    // Guard: src/engine/tests/densify_stride_test.cpp.
                     for (int b = 0; b < 3; ++b) {
                         const size_t idx = (size_t)b * (size_t)n_gs + (size_t)k;
                         ok[idx] = triangle_densify::row_from_verts(
@@ -834,6 +843,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                     const int64_t P = sampled[(size_t)(j % n_gs)];
                     const int b = (int)(j / n_gs);
                     const size_t idx = (size_t)b * (size_t)n_gs + (size_t)(j % n_gs);
+                    // idx == j (block order): read lands on a Pass-1-written
+                    // slot; the probe-9 stride defect class violated exactly
+                    // this. Guard: src/engine/tests/densify_stride_test.cpp.
                     if (ok[idx]) {
                         means[(size_t)t] = float3{ corners[idx].mean[0], corners[idx].mean[1],
                                                    corners[idx].mean[2] };

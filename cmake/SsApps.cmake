@@ -565,6 +565,11 @@ ss_configure_app(mesh_preview_test)
 add_executable(background_luma_test ${SS_SRC}/engine/tests/background_luma_test.cpp)
 ss_configure_app(background_luma_test)
 add_test(NAME background_luma_test COMMAND background_luma_test)
+# The densify two-pass stride invariant (probe-9 class): host-only index math.
+add_executable(densify_stride_test ${SS_SRC}/engine/tests/densify_stride_test.cpp)
+ss_configure_app(densify_stride_test)
+add_test(NAME densify_stride_test COMMAND densify_stride_test)
+set_tests_properties(densify_stride_test PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
 
 # The frame plan: no device, no GUI, and a wrong answer is silent.
 add_executable(frame_motion_test
