@@ -226,6 +226,11 @@ struct OptimConfig {
 // What relocation treats as dead (TrainConfig::dead_criterion).
 enum class DeadCriterion : int { Opacity = 0, MaxWeight = 1, Either = 2 };
 
+// cube_knob_actions bits (TrainConfig::cube_knob_actions; card t_1b9fa053).
+constexpr int kCubeKnobSubdiv  = 1;   // steer the relocate draw onto flagged
+constexpr int kCubeKnobRemove  = 2;   // gated swap-remove of flagged rows
+constexpr int kCubeKnobFundAdd = 4;   // steer the add draw toward removals
+
 // Densification controls. max_world_size arrives pre-scaled by alpha.
 struct DensifyConfig {
     int   refine_start_iter             = 0;
@@ -326,6 +331,14 @@ struct DensifyConfig {
     int   triangle_warmup_step        = 0;      // hard-prune epoch (anneal warmup)
     int   triangle_geometry_stop_step = 0;      // geometry freeze starts after
     float triangle_noise_scaler       = 0.0f;   // lr * noise_lr * band, pre-freeze
+    // ---- cube-size knob (card t_1b9fa053; triangle-only, default OFF) ----
+    // Bin into cube_knob_size cells, flag me > cube_knob_multiple x cell mean,
+    // act per cube_knob_actions; machinery in engine/CubeKnob.h.
+    bool  cube_knob_enabled        = false;
+    float cube_knob_size           = 4.0f;
+    float cube_knob_multiple       = 3.0f;
+    int   cube_knob_min_occupancy  = 16;
+    int   cube_knob_actions        = kCubeKnobSubdiv;
 };
 
 // opaque.py's geometry_optimizer_stop_iter as a fraction of the run (29000

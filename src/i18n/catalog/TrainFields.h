@@ -623,6 +623,29 @@ SS_MSG_EN(contrast_cap_gt_image,
     "Contrast-cap GT image");
 SS_MSG_EN(contrast_cap_gt_image_help,
     "GT image paired with poses_bounds row 0 (relative to --data). Empty = first sorted image under <data>/<image_dir> (bicycle: _DSC8679.JPG).");
+// Spatial cube-size knob (ts-probe-cube-knob branch): English-only
+// entries via SS_MSG_EN -- experimental flags, not part of the translated
+// surface yet (card t_1b9fa053).
+SS_MSG_EN(cube_knob_enabled,
+    "Spatial cube-size knob (experimental)");
+SS_MSG_EN(cube_knob_enabled_help,
+    "Bin live triangle splats into cubes of --cube-knob-size; flag rows whose world max-edge exceeds --cube-knob-multiple x the cube mean; steer or remove them per --cube-knob-actions. Needs --primitive triangle. Default OFF.");
+SS_MSG_EN(cube_knob_size,
+    "Cube knob cube size");
+SS_MSG_EN(cube_knob_size_help,
+    "Absolute cube edge in world units (default 4.0). Cells tile the robust-core bounds (p5/p95 of live centroids); centroids outside clip into the edge cells.");
+SS_MSG_EN(cube_knob_multiple,
+    "Cube knob size multiple m");
+SS_MSG_EN(cube_knob_multiple_help,
+    "Flag threshold: world max-edge > m x the cube's mean max-edge (default 3.0).");
+SS_MSG_EN(cube_knob_min_occupancy,
+    "Cube knob min occupancy k");
+SS_MSG_EN(cube_knob_min_occupancy_help,
+    "Removal gate: only flagged rows in cubes holding >= k live splats are removed (default 16); sparse cubes are kept (coverage-fragile outliers).");
+SS_MSG_EN(cube_knob_actions,
+    "Cube knob action mask");
+SS_MSG_EN(cube_knob_actions_help,
+    "Bitmask: 1=SUBDIV (steer the relocate draw onto flagged), 2=REMOVE (gated swap-remove), 4=FUND_ADD (steer the add draw toward removal neighborhoods). Default 1 (SUBDIV). Example 7 = all three.");
 SS_MSG(finish_command,
     EN("Command to run at the end"), JA("終了時に実行するコマンド"),
     ZH_HANS("结束时运行的命令"), ZH_HANT("結束時執行的命令"),

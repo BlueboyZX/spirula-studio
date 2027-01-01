@@ -305,6 +305,15 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, contrast_cap_r_lo, 0.5f, "detail", "expert", "")                \
     X(float, contrast_cap_r_hi, 3.0f, "detail", "expert", "")                \
     X(std::string, contrast_cap_gt_image, "", "detail", "expert", "<data>/<file>") \
+                                                                              \
+    /* Spatial cube-size knob (card t_1b9fa053, default OFF, triangle only): \
+       absolute cube_size cells, flag rows with world max-edge > size_multiple \
+       x cell mean, act per action_mask (1=SUBDIV 2=REMOVE 4=FUND_ADD). */   \
+    X(bool, cube_knob_enabled, false, "detail", "expert", "")                 \
+    X(float, cube_knob_size, 4.0f, "detail", "expert", "")                    \
+    X(float, cube_knob_multiple, 3.0f, "detail", "expert", "")                \
+    X(int, cube_knob_min_occupancy, 16, "detail", "expert", "")               \
+    X(int, cube_knob_actions, 1, "detail", "expert", "")                      \
                                                                              \
     /* ==== loss -- how the render is compared against the photo ==== */     \
     X(float, ssim_lambda, 0.2f, "loss", "basic", "")                         \

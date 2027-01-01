@@ -1032,6 +1032,14 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
         const float sc = std::max(1.0f - cfg.anneal.opacity_floor / 0.45f, 0.0f);
         cfg.densify.triangle_noise_scaler = sc > 0.0f
             ? cfg.optim.lr_means * c.triangle_densify_noise_lr * sc : 0.0f;
+        // Cube-size knob (card t_1b9fa053): triangle-only, default OFF. The
+        // primitive gate rides triangle_enable; engine/CubeKnob.h reads these
+        // every refine round. OFF reproduces the base byte-for-byte.
+        cfg.densify.cube_knob_enabled       = c.cube_knob_enabled;
+        cfg.densify.cube_knob_size          = c.cube_knob_size;
+        cfg.densify.cube_knob_multiple      = c.cube_knob_multiple;
+        cfg.densify.cube_knob_min_occupancy = c.cube_knob_min_occupancy;
+        cfg.densify.cube_knob_actions       = c.cube_knob_actions;
         if (step > cfg.densify.triangle_geometry_stop_step) {
             cfg.optim.lr_means = 0.0f;
             cfg.optim.lr_quats = 0.0f;
@@ -1345,6 +1353,30 @@ void TrainerSession::check_config() {
                     "--contrast-cap-r-lo and --contrast-cap-r-hi must be > 0 "
                     "(g2 ramp).");
         }
+    }
+    // Cube-size knob (ts-probe-cube-knob, card t_1b9fa053): triangle-only
+    // machinery riding the triangle densify refine path; default OFF, so
+    // none of this runs unless the knob is explicitly enabled.
+    if (cfg.cube_knob_enabled) {
+        if (cfg.primitive != "triangle")
+            throw std::runtime_error(
+                "--cube-knob-enabled requires --primitive triangle (the "
+                "binning and steering live in the triangle densify path).");
+        if (!std::isfinite(cfg.cube_knob_size) || !(cfg.cube_knob_size > 0.0f))
+            throw std::runtime_error("--cube-knob-size must be finite and > 0 "
+                                     "(world units).");
+        if (!std::isfinite(cfg.cube_knob_multiple) ||
+            !(cfg.cube_knob_multiple > 0.0f))
+            throw std::runtime_error("--cube-knob-multiple must be finite and "
+                                     "> 0.");
+        if (cfg.cube_knob_min_occupancy < 1)
+            throw std::runtime_error(
+                "--cube-knob-min-occupancy must be >= 1 (the occupancy gate "
+                "is mandatory for the REMOVE/FUND_ADD actions).");
+        if (cfg.cube_knob_actions < 1 || cfg.cube_knob_actions > 7)
+            throw std::runtime_error(
+                "--cube-knob-actions is a bitmask: 1=SUBDIV 2=REMOVE "
+                "4=FUND_ADD; expect 1..7.");
     }
     if (std::string what = train_config_error(cfg); !what.empty())
         throw std::runtime_error(what);
