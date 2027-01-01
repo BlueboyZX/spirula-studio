@@ -314,6 +314,7 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(float, cube_knob_multiple, 3.0f, "detail", "expert", "")                \
     X(int, cube_knob_min_occupancy, 16, "detail", "expert", "")               \
     X(int, cube_knob_actions, 1, "detail", "expert", "")                      \
+    X(int, cube_knob_end_step, 0, "detail", "expert", "")                     \
                                                                              \
     /* ==== loss -- how the render is compared against the photo ==== */     \
     X(float, ssim_lambda, 0.2f, "loss", "basic", "")                         \

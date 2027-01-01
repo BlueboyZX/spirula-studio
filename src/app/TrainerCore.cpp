@@ -1040,6 +1040,7 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
         cfg.densify.cube_knob_multiple      = c.cube_knob_multiple;
         cfg.densify.cube_knob_min_occupancy = c.cube_knob_min_occupancy;
         cfg.densify.cube_knob_actions       = c.cube_knob_actions;
+        cfg.densify.cube_knob_end_step      = c.cube_knob_end_step;
         if (step > cfg.densify.triangle_geometry_stop_step) {
             cfg.optim.lr_means = 0.0f;
             cfg.optim.lr_quats = 0.0f;
@@ -1377,6 +1378,10 @@ void TrainerSession::check_config() {
             throw std::runtime_error(
                 "--cube-knob-actions is a bitmask: 1=SUBDIV 2=REMOVE "
                 "4=FUND_ADD; expect 1..7.");
+        if (cfg.cube_knob_end_step < 0)
+            throw std::runtime_error(
+                "--cube-knob-end-step must be >= 0 (0 = unlimited; N > 0 "
+                "makes the knob inert for step > N).");
     }
     if (std::string what = train_config_error(cfg); !what.empty())
         throw std::runtime_error(what);

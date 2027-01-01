@@ -339,6 +339,7 @@ struct DensifyConfig {
     float cube_knob_multiple       = 3.0f;
     int   cube_knob_min_occupancy  = 16;
     int   cube_knob_actions        = kCubeKnobSubdiv;
+    int   cube_knob_end_step       = 0;         // 0 = unlimited; knob inert for step > N
 };
 
 // opaque.py's geometry_optimizer_stop_iter as a fraction of the run (29000

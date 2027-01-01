@@ -505,24 +505,26 @@ static void triangle_ch_options() {
           "triangle_ch_enable: off reaches the optimizer config (ch gate dead)");
 }
 
-// Cube-size knob (card t_1b9fa053): default OFF, the five fields parse, and
-// the knob rides the densify config only under a triangle primitive.
+// Cube-size knob (card t_1b9fa053): default OFF, the six fields parse (five
+// knob fields + the t_ea576a87 end-step window), and the knob rides the
+// densify config only under a triangle primitive.
 static void cube_knob_options() {
     TrainConfig cfg;
     check(!cfg.cube_knob_enabled, "cube_knob_enabled defaults off");
     check(cfg.cube_knob_size == 4.0f && cfg.cube_knob_multiple == 3.0f &&
-              cfg.cube_knob_min_occupancy == 16 && cfg.cube_knob_actions == 1,
-          "cube knob defaults: size 4, multiple 3, occupancy 16, actions SUBDIV");
+              cfg.cube_knob_min_occupancy == 16 && cfg.cube_knob_actions == 1 &&
+              cfg.cube_knob_end_step == 0,
+          "cube knob defaults: size 4, multiple 3, occupancy 16, actions SUBDIV, end step unlimited");
     check(spirula::train_config_error(cfg).empty(), "cube knob defaults are valid");
 
     train_config_from_json(json_parse(R"({
         "cube_knob_enabled": true, "cube_knob_size": 2.5,
         "cube_knob_multiple": 5.0, "cube_knob_min_occupancy": 8,
-        "cube_knob_actions": 7
+        "cube_knob_actions": 7, "cube_knob_end_step": 6000
     })"), cfg);
     check(cfg.cube_knob_enabled && cfg.cube_knob_size == 2.5f &&
               cfg.cube_knob_multiple == 5.0f && cfg.cube_knob_min_occupancy == 8 &&
-              cfg.cube_knob_actions == 7,
+              cfg.cube_knob_actions == 7 && cfg.cube_knob_end_step == 6000,
           "cube knob fields survive a saved-config load");
     check(spirula::train_config_error(cfg).empty(),
           "cube knob on with all actions is valid");
@@ -535,6 +537,11 @@ static void cube_knob_options() {
     check(spirula::train_cli::set_config_field(cli, "cube-knob-size", 2, argv, i, seen),
           "--cube-knob-size parses");
     check(cli.cube_knob_size == 1.5f, "--cube-knob-size reaches the field");
+    const char* argv_es[] = {"--cube-knob-end-step", "7500"};
+    int j = 0;
+    check(spirula::train_cli::set_config_field(cli, "cube-knob-end-step", 2, argv_es, j, seen),
+          "--cube-knob-end-step parses");
+    check(cli.cube_knob_end_step == 7500, "--cube-knob-end-step reaches the field");
 
     // Plumbing: the knob reaches the densify config under triangle, dead
     // when off, and never rides a non-triangle primitive.
@@ -545,10 +552,11 @@ static void cube_knob_options() {
     cfg.cube_knob_multiple = 4.0f;
     cfg.cube_knob_min_occupancy = 32;
     cfg.cube_knob_actions = 6;
+    cfg.cube_knob_end_step = 6000;
     const auto on = spirula::build_step_config(cfg, st, 0).densify;
     check(on.cube_knob_enabled && on.cube_knob_size == 2.0f &&
               on.cube_knob_multiple == 4.0f && on.cube_knob_min_occupancy == 32 &&
-              on.cube_knob_actions == 6,
+              on.cube_knob_actions == 6 && on.cube_knob_end_step == 6000,
           "cube knob on reaches the densify config (triangle)");
     cfg.cube_knob_enabled = false;
     check(!spirula::build_step_config(cfg, st, 0).densify.cube_knob_enabled,

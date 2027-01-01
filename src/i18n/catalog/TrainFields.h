@@ -646,6 +646,10 @@ SS_MSG_EN(cube_knob_actions,
     "Cube knob action mask");
 SS_MSG_EN(cube_knob_actions_help,
     "Bitmask: 1=SUBDIV (steer the relocate draw onto flagged), 2=REMOVE (gated swap-remove), 4=FUND_ADD (steer the add draw toward removal neighborhoods). Default 1 (SUBDIV). Example 7 = all three.");
+SS_MSG_EN(cube_knob_end_step,
+    "Cube knob end step");
+SS_MSG_EN(cube_knob_end_step_help,
+    "Window end (t_ea576a87): N > 0 makes the knob fully inert for step > N (no flagging, no treatment; telemetry stops). 0 = unlimited (default).");
 SS_MSG(finish_command,
     EN("Command to run at the end"), JA("終了時に実行するコマンド"),
     ZH_HANS("结束时运行的命令"), ZH_HANT("結束時執行的命令"),

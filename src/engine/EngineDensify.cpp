@@ -770,10 +770,13 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         bool knob_removed_fired = false;
         int64_t knob_removed = 0;
         int knob_steer_fb = 0;
+        // Window flag (t_ea576a87): N > 0 -> knob inert for step > N; 0 = unlimited.
+        const bool knob_window_open = cfg.cube_knob_end_step <= 0 ||
+                                      (int64_t)step <= (int64_t)cfg.cube_knob_end_step;
         std::vector<int64_t> knob_keep;
         std::vector<char> knob_flag;
         std::vector<char> knob_add_target;
-        if (cfg.cube_knob_enabled) {
+        if (cfg.cube_knob_enabled && knob_window_open) {
             if (step == cfg.refine_every) cube_knob::reset_run();
             knob_bins_ok = cube_knob::bin(
                 step, cfg, cur,
@@ -888,8 +891,8 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             n_reloc = ns;
             // SUBDIV steering (card t_1b9fa053): a row-indexed draw re-weighted
             // onto the flagged set; the duplicate-parent guard dedups it.
-            const bool steer_subdiv =
-                cfg.cube_knob_enabled && (cfg.cube_knob_actions & kCubeKnobSubdiv);
+            const bool steer_subdiv = cfg.cube_knob_enabled && knob_window_open &&
+                                      (cfg.cube_knob_actions & kCubeKnobSubdiv);
             std::vector<float> steered;
             std::vector<int64_t> sampled;
             if (steer_subdiv) {
@@ -1035,8 +1038,8 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             const int64_t n_gs = std::max<int64_t>(0, (n_target - cur_now) / 3);
             if (n_gs > 0) {
                 std::vector<int64_t> sampled((size_t)n_gs);
-                const bool steer_add =
-                    cfg.cube_knob_enabled && (cfg.cube_knob_actions & kCubeKnobFundAdd);
+                const bool steer_add = cfg.cube_knob_enabled && knob_window_open &&
+                                       (cfg.cube_knob_actions & kCubeKnobFundAdd);
                 if (steer_add) {
                     // FUND_ADD steering: the add draw re-weighted onto the
                     // removal-neighborhood survivors (flagged when none).
