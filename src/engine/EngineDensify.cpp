@@ -984,7 +984,7 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                 const int64_t d = dead[(size_t)i];
                 const int64_t P = sampled[(size_t)(i % pmod)];
                 const int b = (int)(i / pmod);
-                const size_t idx = (size_t)b * (size_t)pmod + (size_t)(i % pmod);
+                const size_t idx = (size_t)b * (size_t)ns + (size_t)(i % pmod);
                 if (ok[idx]) {
                     means[(size_t)d] = float3{ corners[idx].mean[0], corners[idx].mean[1],
                                                corners[idx].mean[2] };
