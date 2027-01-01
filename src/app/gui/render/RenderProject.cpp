@@ -174,6 +174,27 @@ SourceStyle read_style(const JsonValue& o) {
     return y;
 }
 
+// Stream extraction's strictness is stdlib-dependent (MSVC also accepts
+// hex floats such as 0x1p0), so the accepted decimal shape is spelled out
+// here: digits, at most one dot, at most one exponent.
+bool decimal_token_well_formed(const std::string& t) {
+    size_t i = 0, seen = 0;
+    const size_t n = t.size();
+    while (i < n && t[i] >= '0' && t[i] <= '9') { ++i; ++seen; }
+    if (i < n && t[i] == '.') {
+        ++i;
+        while (i < n && t[i] >= '0' && t[i] <= '9') { ++i; ++seen; }
+    }
+    if (seen == 0) return false;
+    if (i < n && (t[i] == 'e' || t[i] == 'E')) {
+        if (++i < n && (t[i] == '+' || t[i] == '-')) ++i;
+        size_t exp_seen = 0;
+        while (i < n && t[i] >= '0' && t[i] <= '9') { ++i; ++exp_seen; }
+        if (exp_seen == 0) return false;
+    }
+    return i == n;
+}
+
 }  // namespace
 
 
@@ -715,6 +736,7 @@ bool parse_transition_value(std::string text, double fps, double low, double hig
     } else {
         const bool frames = fps > 0 && text.back() == 'f';
         if (frames || (fps > 0 && text.back() == 's')) text.pop_back();
+        if (!decimal_token_well_formed(text)) return false;
         std::istringstream input(text);
         input.imbue(std::locale::classic());
         if (!(input >> std::noskipws >> result) || !input.eof()) return false;
