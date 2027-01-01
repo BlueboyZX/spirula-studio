@@ -3,6 +3,7 @@
 #include "engine/ContrastCap.h"
 #include "engine/ClusterSeedSteer.h"
 #include "engine/CoverageSteer.h"
+#include "engine/CubeKnob.h"
 #include "engine/Engine.h"
 #include "engine/EngineCommon.h"
 #include "engine/EngineDebug.h"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <random>
+#include <unordered_set>
 #include <vector>
 
 
@@ -633,6 +635,9 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
     if (w.means.data_ptr() == nullptr || w.hardness.data_ptr() == nullptr) return 0;
 
     int64_t num_added = 0;
+    // Cube knob (card t_1b9fa053): the live row count after any removal;
+    // equals cur on every non-knob path.
+    int64_t cur_now = cur;
     const bool refine_round = cfg.refine_every > 0 && step >= cfg.refine_every &&
                               step % cfg.refine_every == 0;
     std::vector<int64_t> carry_dst, carry_src;   // attribute + shadow carry pairs
@@ -746,7 +751,7 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                 if (!is_dead[(size_t)i]) alive.push_back(i);
         }
         const int64_t n_dead = (int64_t)dead.size();
-        const int64_t n_alive = (int64_t)alive.size();
+        int64_t n_alive = (int64_t)alive.size();
 
         // Debug (card t_0d2ff222, default OFF): retire dead rows' IDs; rows
         // reused as split children get fresh IDs at birth. engine_debug_enabled()
@@ -757,11 +762,92 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             for (int64_t d : dead) engine_debug_log_terminate(step, d, "marked");
         }
 
+        // ---- cube-size knob (card t_1b9fa053): bin + gated removal ---------
+        // OFF -> one bool load, nothing below runs. Removal permutes rows
+        // [0, cur) by the keep set; cur_now is the live count downstream.
+        cube_knob::Binning knob_bins;
+        bool knob_bins_ok = false;
+        bool knob_removed_fired = false;
+        int64_t knob_removed = 0;
+        int knob_steer_fb = 0;
+        std::vector<int64_t> knob_keep;
+        std::vector<char> knob_flag;
+        std::vector<char> knob_add_target;
+        if (cfg.cube_knob_enabled) {
+            if (step == cfg.refine_every) cube_knob::reset_run();
+            knob_bins_ok = cube_knob::bin(
+                step, cfg, cur,
+                reinterpret_cast<const float*>(means.data()),
+                reinterpret_cast<const float*>(quats.data()),
+                reinterpret_cast<const float*>(scales.data()),
+                alive.data(), n_alive, knob_bins);
+            if (knob_bins_ok &&
+                (cfg.cube_knob_actions & (kCubeKnobRemove | kCubeKnobFundAdd))) {
+                const auto rem = cube_knob::removal_set(
+                    knob_bins, alive, cfg.cube_knob_min_occupancy, 0.25);
+                if (!rem.empty()) {
+                    const auto plan = cube_knob::plan_removal(
+                        cur, rem, knob_bins.cell_of.data());
+                    if (cube_knob::apply_removal(cur, means, quats, scales, hard,
+                                                 plan)) {
+                        knob_removed_fired = plan.fired;
+                        knob_removed = (int64_t)plan.removed.size();
+                        knob_keep = plan.keep;
+                        cur_now = plan.new_cur;
+                        std::vector<int64_t> dead_new;
+                        dead_new.reserve(dead.size());
+                        for (int64_t d : dead)
+                            dead_new.push_back(plan.old_to_new[d]);
+                        dead.swap(dead_new);
+                        std::vector<int64_t> alive_new;
+                        alive_new.reserve(alive.size());
+                        for (int64_t a : alive)
+                            alive_new.push_back(plan.old_to_new[a]);
+                        alive.swap(alive_new);
+                        n_alive = (int64_t)alive.size();
+                        if (dbg)
+                            for (int64_t r : plan.removed)
+                                engine_debug_log_terminate(step, r, "cube-knob");
+                        // Post-removal flag set; the add draw targets survivors
+                        // of the removed cells (flagged survivors when no cell
+                        // was emptied).
+                        knob_flag.assign((size_t)cur_now, 0);
+                        knob_add_target.assign((size_t)cur_now, 0);
+                        std::vector<char> in_removed_cell((size_t)cur_now, 0);
+                        if (!plan.removed_cells.empty()) {
+                            for (int64_t i = 0; i < cur_now; i++) {
+                                const int64_t c = knob_bins.cell_of[plan.keep[i]];
+                                in_removed_cell[(size_t)i] = std::binary_search(
+                                    plan.removed_cells.begin(),
+                                    plan.removed_cells.end(), c) ? 1 : 0;
+                            }
+                        }
+                        for (int64_t i = 0; i < cur_now; i++) {
+                            const int64_t old = plan.keep[i];
+                            knob_flag[(size_t)i] = knob_bins.flagged[(size_t)old];
+                            knob_add_target[(size_t)i] =
+                                plan.removed_cells.empty()
+                                    ? knob_bins.flagged[(size_t)old]
+                                    : in_removed_cell[(size_t)i];
+                        }
+                    } else {
+                        std::fprintf(stderr,
+                                     "[cube-knob] step=%d removal blocked: "
+                                     "quantized state cannot be carried\n", step);
+                    }
+                }
+            }
+            if (knob_bins_ok && !knob_removed_fired) {
+                knob_flag = knob_bins.flagged;
+                knob_add_target = knob_bins.flagged;
+            }
+        }
+
         // ---- radius proxy + sampling probs ----------------------------------
         // Max world-space edge (no camera; TS-5 dropped footprint radii). The
         // reference's live _get_probs is sigmoid-only; the card wants x radius.
-        std::vector<float> probs((size_t)cur, 0.0f);
-        for (int64_t i = 0; i < cur; ++i) {
+        std::vector<float> probs((size_t)cur_now, 0.0f);
+        for (int64_t i = 0; i < cur_now; ++i) {
             const float3 m = means[(size_t)i];
             const float4 q = quats[(size_t)i];
             const float3 s = scales[(size_t)i];
@@ -800,19 +886,70 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         if (n_dead > 0 && n_alive > 0) {
             const int64_t ns = (n_dead + 2) / 3;
             n_reloc = ns;
-            std::vector<float> probs_alive((size_t)n_alive, 0.0f);
-            for (int64_t k = 0; k < n_alive; ++k)
-                probs_alive[(size_t)k] = probs[(size_t)alive[(size_t)k]];
-            std::vector<int64_t> sampled((size_t)ns);
-            triangle_densify::sample_multinomial(probs_alive.data(), n_alive, ns, rng,
-                                                 sampled.data());
+            // SUBDIV steering (card t_1b9fa053): a row-indexed draw re-weighted
+            // onto the flagged set; the duplicate-parent guard dedups it.
+            const bool steer_subdiv =
+                cfg.cube_knob_enabled && (cfg.cube_knob_actions & kCubeKnobSubdiv);
+            std::vector<float> steered;
+            std::vector<int64_t> sampled;
+            if (steer_subdiv) {
+                steered.assign((size_t)cur_now, 0.0f);
+                double acc = 0.0;
+                for (int64_t i = 0; i < cur_now; ++i)
+                    if (knob_flag[(size_t)i] && std::isfinite(probs[(size_t)i]) &&
+                        probs[(size_t)i] > 0.0f) {
+                        steered[(size_t)i] = probs[(size_t)i];
+                        acc += probs[(size_t)i];
+                    }
+                if (acc <= 0.0) {
+                    knob_steer_fb = 1;
+                    for (int64_t i = 0; i < cur_now; ++i)
+                        if (alive[(size_t)i]) {
+                            steered[(size_t)i] = 1.0f;
+                            acc += 1.0;
+                        }
+                }
+                sampled.assign((size_t)ns, 0);
+                if (acc > 0.0)
+                    triangle_densify::sample_multinomial(steered.data(), cur_now, ns,
+                                                         rng, sampled.data());
+                else
+                    triangle_densify::sample_multinomial(probs.data(), cur_now, ns,
+                                                         rng, sampled.data());
+                // Duplicate-parent guard: a parent drawn twice tiles the same
+                // footprint twice; dedup + bounded top-up redraws.
+                std::unordered_set<int64_t> seen;
+                seen.reserve((size_t)ns * 2);
+                std::vector<int64_t> uniq;
+                uniq.reserve((size_t)ns);
+                for (int64_t p : sampled)
+                    if (seen.insert(p).second) uniq.push_back(p);
+                for (int redraw = 0;
+                     (int64_t)uniq.size() < ns && redraw < 16; ++redraw) {
+                    std::vector<int64_t> extra((size_t)(ns - (int64_t)uniq.size()));
+                    triangle_densify::sample_multinomial(steered.data(), cur_now,
+                                                         (int64_t)extra.size(), rng,
+                                                         extra.data());
+                    for (int64_t p : extra)
+                        if (seen.insert(p).second) uniq.push_back(p);
+                }
+                sampled.swap(uniq);
+            } else {
+                std::vector<float> probs_alive((size_t)n_alive, 0.0f);
+                for (int64_t k = 0; k < n_alive; ++k)
+                    probs_alive[(size_t)k] = probs[(size_t)alive[(size_t)k]];
+                sampled.assign((size_t)ns, 0);
+                triangle_densify::sample_multinomial(probs_alive.data(), n_alive, ns,
+                                                     rng, sampled.data());
+            }
+            const int64_t n_par = (int64_t)sampled.size();
             // Pass 1: split every sampled parent from the ORIGINAL rows; a
             // parent sampled twice must not re-split its own medial.
             std::vector<TriChild> medials((size_t)ns);
             std::vector<TriChild> corners((size_t)3 * (size_t)ns);
             std::vector<char> ok((size_t)3 * (size_t)ns, 0);
             std::vector<char> med_ok((size_t)ns, 0);
-            for (int64_t k = 0; k < ns; ++k) {
+            for (int64_t k = 0; k < n_par; ++k) {
                 const int64_t P = sampled[(size_t)k];
                 const float3 m = means[(size_t)P];
                 const float4 q = quats[(size_t)P];
@@ -840,11 +977,14 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             // Pass 2: dead row i takes corner (i / ns) of parent sampled[i %
             // ns] -- the reference's block order; its repeat(3) attribute
             // tiling is equivalent (verified), so the carry follows the parent.
-            for (int64_t i = 0; i < n_dead; ++i) {
+            const int64_t n_fill =
+                steer_subdiv ? std::min(n_dead, 3 * n_par) : n_dead;
+            const int64_t pmod = steer_subdiv ? n_par : ns;
+            for (int64_t i = 0; i < n_fill; ++i) {
                 const int64_t d = dead[(size_t)i];
-                const int64_t P = sampled[(size_t)(i % ns)];
-                const int b = (int)(i / ns);
-                const size_t idx = (size_t)b * (size_t)ns + (size_t)(i % ns);
+                const int64_t P = sampled[(size_t)(i % pmod)];
+                const int b = (int)(i / pmod);
+                const size_t idx = (size_t)b * (size_t)pmod + (size_t)(i % pmod);
                 if (ok[idx]) {
                     means[(size_t)d] = float3{ corners[idx].mean[0], corners[idx].mean[1],
                                                corners[idx].mean[2] };
@@ -864,14 +1004,14 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                 // parent's ORIGINAL row; the medial write comes after this loop).
                 if (dbg)
                     engine_debug_log_split(step, "relocate", P, d, b, !ok[idx],
-                                           med_ok[(size_t)(i % ns)] != 0,
+                                           med_ok[(size_t)(i % pmod)] != 0,
                                            &means[(size_t)P].x, &scales[(size_t)P].x,
                                            &means[(size_t)d].x, &scales[(size_t)d].x);
                 carry_dst.push_back(d);
                 carry_src.push_back(P);
             }
             // Parents keep their attributes; geometry becomes the medial.
-            for (int64_t k = 0; k < ns; ++k) {
+            for (int64_t k = 0; k < n_par; ++k) {
                 const int64_t P = sampled[(size_t)k];
                 if (med_ok[(size_t)k]) {
                     means[(size_t)P] = float3{ medials[(size_t)k].mean[0],
@@ -891,12 +1031,44 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         // ---- add: corner children into new tail rows ------------------------
         if (densify_grows_at(cfg, step, max_steps)) {
             const int64_t cap = densify_cap_at(cfg, step, max_n);
-            const int64_t n_target = densify_target(cfg, cur, cap);
-            const int64_t n_gs = std::max<int64_t>(0, (n_target - cur) / 3);
+            const int64_t n_target = densify_target(cfg, cur_now, cap);
+            const int64_t n_gs = std::max<int64_t>(0, (n_target - cur_now) / 3);
             if (n_gs > 0) {
                 std::vector<int64_t> sampled((size_t)n_gs);
-                triangle_densify::sample_multinomial(probs.data(), cur, n_gs, rng,
-                                                     sampled.data());
+                const bool steer_add =
+                    cfg.cube_knob_enabled && (cfg.cube_knob_actions & kCubeKnobFundAdd);
+                if (steer_add) {
+                    // FUND_ADD steering: the add draw re-weighted onto the
+                    // removal-neighborhood survivors (flagged when none).
+                    std::vector<float> steered((size_t)cur_now, 0.0f);
+                    double acc = 0.0;
+                    for (int64_t i = 0; i < cur_now; ++i)
+                        if (knob_add_target[(size_t)i] &&
+                            std::isfinite(probs[(size_t)i]) &&
+                            probs[(size_t)i] > 0.0f) {
+                            steered[(size_t)i] = probs[(size_t)i];
+                            acc += probs[(size_t)i];
+                        }
+                    if (acc <= 0.0) {
+                        knob_steer_fb = 1;
+                        for (int64_t i = 0; i < cur_now; ++i)
+                            if (alive[(size_t)i]) {
+                                steered[(size_t)i] = 1.0f;
+                                acc += 1.0;
+                            }
+                    }
+                    if (acc > 0.0)
+                        triangle_densify::sample_multinomial(steered.data(), cur_now,
+                                                             n_gs, rng,
+                                                             sampled.data());
+                    else
+                        triangle_densify::sample_multinomial(probs.data(), cur_now,
+                                                             n_gs, rng,
+                                                             sampled.data());
+                } else {
+                    triangle_densify::sample_multinomial(probs.data(), cur_now, n_gs,
+                                                         rng, sampled.data());
+                }
                 // Same two-pass shape as relocate: tails first (the fallback
                 // reads the parents' pre-medial rows), then the parent writes.
                 std::vector<TriChild> medials((size_t)n_gs);
@@ -928,12 +1100,12 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                                                      { scale[0], scale[1], scale[2] } };
                     }
                 }
-                means.resize((size_t)(cur + 3 * n_gs));
-                quats.resize((size_t)(cur + 3 * n_gs));
-                scales.resize((size_t)(cur + 3 * n_gs));
-                hard.resize((size_t)(cur + 3 * n_gs));
+                means.resize((size_t)(cur_now + 3 * n_gs));
+                quats.resize((size_t)(cur_now + 3 * n_gs));
+                scales.resize((size_t)(cur_now + 3 * n_gs));
+                hard.resize((size_t)(cur_now + 3 * n_gs));
                 for (int64_t j = 0; j < 3 * n_gs; ++j) {
-                    const int64_t t = cur + j;
+                    const int64_t t = cur_now + j;
                     const int64_t P = sampled[(size_t)(j % n_gs)];
                     const int b = (int)(j / n_gs);
                     const size_t idx = (size_t)b * (size_t)n_gs + (size_t)(j % n_gs);
@@ -981,7 +1153,7 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         }
 
         // ---- write back geometry + carried hardness -------------------------
-        const int64_t n_new = cur + num_added;
+        const int64_t n_new = cur_now + num_added;
         _tri_write_rows(n_new, means, quats, scales, hard);
 
         // ---- attribute carry (ch_coeffs / features_dc / features_sh) --------
@@ -1006,20 +1178,77 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
         if (!carry_dst.empty())
             engine_anneal_shadow_carry(n_new, carry_dst.data(), carry_src.data(),
                                        (int64_t)carry_dst.size());
+        // Cube knob: re-anchor the shadow after a removal permuted rows; the
+        // resume reads the device column the write-back above just refreshed.
+        if (knob_removed_fired) {
+            if (cfg.triangle_anneal_on)
+                engine_anneal_shadow_resume(cur_now, engine_anneal_last_floor());
+            else {
+                std::vector<int64_t> dst((size_t)cur_now), src((size_t)cur_now);
+                for (int64_t i = 0; i < cur_now; ++i) {
+                    dst[(size_t)i] = i;
+                    src[(size_t)i] = knob_keep[(size_t)i];
+                }
+                engine_anneal_shadow_carry(cur_now, dst.data(), src.data(), cur_now);
+            }
+        }
 
         // Round log mirrors the native [densify] line; the count-trajectory
         // receipt parses it.
         std::fprintf(stderr,
                      "[densify] step=%d triangle n=%lld dead=%lld relocated=%lld "
                      "added=%lld floor=%.3f\n",
-                     step, (long long)(cur + num_added), (long long)n_dead,
+                     step, (long long)(cur_now + num_added), (long long)n_dead,
                      (long long)n_reloc, (long long)num_added, (double)f);
+
+        // ---- cube-knob telemetry (card t_1b9fa053) --------------------------
+        // One bank-readable JSON line per knob round; the 8b receipts parse it.
+        if (knob_bins_ok) {
+            const double flag_frac = knob_bins.n_alive > 0
+                ? (double)knob_bins.n_flagged / (double)knob_bins.n_alive : 0.0;
+            const double rem_frac = knob_bins.n_alive > 0
+                ? (double)knob_removed / (double)knob_bins.n_alive : 0.0;
+            std::fprintf(stderr,
+                         "[cube-knob] step=%d size=%.3f mult=%.2f k=%d act=%d "
+                         "cells=%lld ge_k=%lld alive=%lld flagged=%lld "
+                         "flag_frac=%.4f removed=%lld rem_frac=%.4f hist=%lld/%lld/"
+                         "%lld/%lld/%lld/%lld cur=%lld\n",
+                         step, (double)cfg.cube_knob_size,
+                         (double)cfg.cube_knob_multiple, cfg.cube_knob_min_occupancy,
+                         cfg.cube_knob_actions, (long long)knob_bins.n_cells,
+                         (long long)knob_bins.n_cells_ge_k,
+                         (long long)knob_bins.n_alive, (long long)knob_bins.n_flagged,
+                         flag_frac, (long long)knob_removed, rem_frac,
+                         (long long)knob_bins.hist[0], (long long)knob_bins.hist[1],
+                         (long long)knob_bins.hist[2], (long long)knob_bins.hist[3],
+                         (long long)knob_bins.hist[4], (long long)knob_bins.hist[5],
+                         (long long)cur_now);
+            std::fprintf(stderr,
+                         "[cube-knob-json] {\"step\":%d,\"size\":%.3f,"
+                         "\"multiple\":%.2f,\"min_occ\":%d,\"actions\":%d,"
+                         "\"cells\":%lld,\"cells_ge_k\":%lld,\"alive\":%lld,"
+                         "\"flagged\":%lld,\"flag_frac\":%.6f,\"removed\":%lld,"
+                         "\"removed_frac\":%.6f,\"hist\":[%lld,%lld,%lld,%lld,%lld,"
+                         "%lld],\"split4\":%lld,\"added\":%lld,\"steer_fallback\":%d,"
+                         "\"cur_final\":%lld}\n",
+                         step, (double)cfg.cube_knob_size,
+                         (double)cfg.cube_knob_multiple, cfg.cube_knob_min_occupancy,
+                         cfg.cube_knob_actions, (long long)knob_bins.n_cells,
+                         (long long)knob_bins.n_cells_ge_k,
+                         (long long)knob_bins.n_alive, (long long)knob_bins.n_flagged,
+                         flag_frac, (long long)knob_removed, rem_frac,
+                         (long long)knob_bins.hist[0], (long long)knob_bins.hist[1],
+                         (long long)knob_bins.hist[2], (long long)knob_bins.hist[3],
+                         (long long)knob_bins.hist[4], (long long)knob_bins.hist[5],
+                         (long long)n_reloc, (long long)num_added, knob_steer_fb,
+                         (long long)(cur_now + num_added));
+        }
     }
 
     // ---- per-step MCMC noise (opaque.py :242-251) ---------------------------
     _tri_noise_step(step, cfg);
 
-    engine().cur_num_splats = cur + num_added;
+    engine().cur_num_splats = cur_now + num_added;
     DevicePool::global().set_splat_counts(engine().cur_num_splats, max_n);
     return num_added;
 }
