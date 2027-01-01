@@ -959,13 +959,21 @@ void engine_optim_step(int step, const OptimConfig& cfg) {
             DeviceTensorFloat2D(engine().optim.g2_hardness),
             cfg.lr_opacities, step + 1, per_splat_steps,
             0.0f, 0.0f, SbOptimCells{}, grad_scale, zero_grad);
-        fused_adam_step(N,
-            DeviceTensorFloat2D(engine().world.ch_coeffs),
-            DeviceTensorFloat2D(engine().grad.ch_coeffs),
-            DeviceTensorFloat2D(engine().optim.g1_ch_coeffs),
-            DeviceTensorFloat2D(engine().optim.g2_ch_coeffs),
-            kTriangleChCoeffsLr, step + 1, per_splat_steps,
-            0.0f, 0.0f, SbOptimCells{}, grad_scale, zero_grad);
+        // Paper parity (Master "b", 2027-01-01): triangle_ch_enable OFF gates
+        // this update, so ch stays at its seed (zero) for the whole run -- the
+        // per-triangle color c of Held et al. (arXiv:2505.19175). The ch
+        // gradient still accumulates from rasterize_bwd but is never applied;
+        // g1/g2 stay zero. This Adam step is the only ch write path (the seed
+        // in EngineSetup zeros it once).
+        if (cfg.triangle_ch_enable) {
+            fused_adam_step(N,
+                DeviceTensorFloat2D(engine().world.ch_coeffs),
+                DeviceTensorFloat2D(engine().grad.ch_coeffs),
+                DeviceTensorFloat2D(engine().optim.g1_ch_coeffs),
+                DeviceTensorFloat2D(engine().optim.g2_ch_coeffs),
+                kTriangleChCoeffsLr, step + 1, per_splat_steps,
+                0.0f, 0.0f, SbOptimCells{}, grad_scale, zero_grad);
+        }
     }
 
     SbOptimCells sb;

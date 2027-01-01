@@ -3424,6 +3424,28 @@ SS_MSG(triangle_densify_noise_lr_help,
     NL("Schaal van de MCMC-positieruis per stap op bleke driehoeken. De standaard 500000 komt overeen met de normalisatie van de oude strategie."),
     RU("Масштаб пошагового MCMC-шума позиции на бледных треугольниках. 500000 соответствует нормализации прежней стратегии."),
     TR("Soluk üçgenler üzerinde adım başına MCMC konum gürültüsünün ölçeği. 500000 varsayılanı eski stratejinin normalizasyonuyla aynı."));
+SS_MSG(triangle_ch_enable,
+    EN("Triangle ch offsets"), JA("三角形の ch オフセット"),
+    ZH_HANS("三角形 ch 偏移"), ZH_HANT("三角形 ch 偏移"),
+    KO("삼각형 ch 오프셋"), DE("Ch-Versätze des Dreiecks"),
+    FR("Décalages ch du triangle"), ES("Desplazamientos ch del triángulo"),
+    PT("Deslocamentos ch do triângulo"), IT("Offset ch del triangolo"),
+    NL("Ch-verschuivingen van de driehoek"), RU("Смещения ch треугольника"),
+    TR("Üçgen ch ofsetleri"));
+SS_MSG(triangle_ch_enable_help,
+    EN("Triangle only: per-vertex color offsets (ch) at the corners. Off keeps ch at zero -- the paper's per-triangle color (Held et al.)."),
+    JA("三角形のみ：頂点ごとの色オフセット（ch）を学習します。オフでは ch はゼロのまま——論文の三角形ごとの色です（Held ら）。"),
+    ZH_HANS("仅三角形：学习各顶点的颜色偏移（ch）。关闭则 ch 保持为零——即论文中的逐三角形颜色（Held 等）。"),
+    ZH_HANT("僅三角形：學習各頂點的顏色偏移（ch）。關閉則 ch 保持為零——即論文中的逐三角形顏色（Held 等）。"),
+    KO("삼각형 전용: 꼭지점별 색상 오프셋(ch)을 학습합니다. 끄면 ch는 0 그대로——논문 방식의 삼각형별 색상입니다(Held 등)."),
+    DE("Nur Dreiecke: lernt Farbversätze (ch) pro Ecke. Aus hält ch bei null -- die Papierfarbe pro Dreieck (Held u. a.)."),
+    FR("Triangles uniquement : décalages de couleur par sommet (ch). Désactivé laisse ch à zéro -- la couleur par triangle de l'article (Held et al.)."),
+    ES("Solo triángulos: desplazamientos de color por vértice (ch). Desactivado deja ch en cero -- el color por triángulo del artículo (Held et al.)."),
+    PT("Só triângulos: deslocamentos de cor por vértice (ch). Desligado mantém ch em zero -- a cor por triângulo do artigo (Held et al.)."),
+    IT("Solo triangoli: offset di colore per vertice (ch). Disattivato mantiene ch a zero -- il colore per triangolo dell'articolo (Held et al.)."),
+    NL("Alleen driehoeken: ch-kleurverschuivingen per hoekpunt. Uit houdt ch op nul -- de kleur per driehoek uit het paper (Held e.a.)."),
+    RU("Только треугольники: смещения цвета по вершинам (ch). Выключено оставляет ch нулевым -- цвет на треугольник из статьи (Хелд и др.)."),
+    TR("Yalnızca üçgenler: köşe başına renk ofsetleri (ch). Kapalı ch'yı sıfırda tutar -- makalenin üçgen başına rengi (Held ve ark.)."));
 
 
 // ===========================================================================

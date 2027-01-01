@@ -818,6 +818,11 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     // sends splats to infinity. Force it off for triangle.
     if (c.primitive == "triangle")
         cfg.optim.use_scale_agnostic_mean = false;
+    // Paper parity (Master "b", 2027-01-01): OFF gates the triangle ch Adam
+    // update in EngineOptim, so ch stays at its seed (zero) for the whole
+    // run. The gate reads only inside the triangle branch, so no primitive
+    // guard is needed here; ON is the current behavior.
+    cfg.optim.triangle_ch_enable = c.triangle_ch_enable;
     // quantization level -> bit depths
     // TS-5 triangle: backward + attribute Adam are fp32-only, so triangle runs
     // in fp32 mode (every bit depth 32) regardless of the requested level.

@@ -214,6 +214,12 @@ struct OptimConfig {
     // Linear colour: SH steps in the DC's encoded space, so it cannot outrun
     // the DC on dark splats (docs/notes/color-transfer.md).
     bool  sh_relative_step                = false;
+
+    // Paper parity (Master "b", 2027-01-01): triangle-only. When false, the
+    // per-vertex ch_coeffs Adam update is gated off (EngineOptim), so ch stays
+    // at its seed value -- zero -- for the whole run: the per-triangle color c
+    // of Held et al. (arXiv:2505.19175). Default true = current behavior.
+    bool  triangle_ch_enable              = true;
 };
 
 
