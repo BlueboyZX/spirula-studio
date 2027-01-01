@@ -3,6 +3,10 @@
 The native parity tests are the suite. The Python one this file used to
 describe is gone -- see §3 for what it covered and what now does not.
 
+CI (.github/workflows/ci.yml) runs the cpu-labeled ctest subset
+(`ctest -L cpu`) on its Windows job only; GPU-labeled tests stay
+manual -- hosted runners have no GPU.
+
 ## 1. Native cross-backend parity tests (the important ones)
 
 `src/backend/tests/*.cpp` — tools covering projection (fwd, bwd,
