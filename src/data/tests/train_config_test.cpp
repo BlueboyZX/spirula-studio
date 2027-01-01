@@ -613,6 +613,7 @@ int main(int argc, char** argv) {
     mask_mode_resolution();
     speed_options();
     sh_relative_step_options();
+    triangle_ch_options();
     step_config_loss_map_gating();
     validation_and_early_stop_options();
     if (failures) return 1;
