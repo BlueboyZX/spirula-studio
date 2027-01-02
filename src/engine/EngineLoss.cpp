@@ -4,6 +4,7 @@
 #include "engine/EngineCommon.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
+#include "engine/TriangleKernels.h"
 
 #include "kernels/bilagrid/BilagridBindings.h"
 #include "kernels/projection/ProjectionBwd.cuh"
@@ -111,6 +112,13 @@ static void _alloc_grad_buffers() {
     engine().grad.opacities.resize(PoolSlot::EngVOpacities, N);
     engine().grad.features_dc.resize(PoolSlot::EngVFeaturesDc, N);
     engine().grad.features_sh.resize(PoolSlot::EngVFeaturesSh, N, K);
+    // TS-5 triangle: the two triangle-only gradient buffers (hardness float2,
+    // ch_coeffs [N, 2] float3). Only triangle allocates them; the raster
+    // backward writes rows 6/7 of v_splats_w into them.
+    if (engine().primitive == "triangle") {
+        engine().grad.hardness.resize(PoolSlot::EngVHardness, N);
+        engine().grad.ch_coeffs.resize(PoolSlot::EngVChCoeffs, N, 2);
+    }
     // Sub-batched training: only the FIRST sub-batch zeroes the per-splat
     // grad accumulators; subsequent sub-batches atomicAdd into them. The
     // optim step then consumes the accumulated grad (with grad_scale = 1/B)
@@ -122,6 +130,10 @@ static void _alloc_grad_buffers() {
         engine().grad.opacities.zero();
         engine().grad.features_dc.zero();
         engine().grad.features_sh.zero();
+        if (engine().primitive == "triangle") {
+            engine().grad.hardness.zero();
+            engine().grad.ch_coeffs.zero();
+        }
     }
 }
 
@@ -183,6 +195,13 @@ static void _engine_raster_proj_backward(
             DeviceTensorFloat2D(engine().grad.features_dc),   // [N, 3]
             DeviceTensorFloat2D(engine().grad.features_sh),   // [N, K, 3]
         };
+        // TS-5 triangle: the raster backward writes two extra world-grad rows,
+        // hardness (row 6) and ch_coeffs (row 7). Only triangle allocates them;
+        // 3dgs / mip keep the six-row layout.
+        if (engine().primitive == "triangle") {
+            v_splats_w.push_back(DeviceTensorFloat2D(engine().grad.hardness));   // [N, 2]
+            v_splats_w.push_back(DeviceTensorFloat2D(engine().grad.ch_coeffs));  // [N, 6]
+        }
     } else if (engine_primitive_eval3d(engine().primitive) || (grad_q && engine().grad.fp32_geometry)) {
         v_splats_w = {
             DeviceTensorFloat2D(engine().grad.means),         // [N, 3]
@@ -241,12 +260,34 @@ static void _engine_raster_proj_backward(
             engine().fwd.accum_weight = DeviceVector<float>();
             engine().fwd.accum_mode = DensifyAccumMode::None;
         }
+    } else if (engine().primitive == "triangle") {
+        // TS-4: triangle raster backward (eval3d ray-triangle VJP). No
+        // accum-weight map / max-weight hooks (densification = TS-5); viewmat
+        // gradients stay off (camera training is outside TS-4 scope).
+#ifdef SS_BACKEND_VULKAN
+        auto tri_bwd = rasterize_to_pixels_triangle_bwd(
+            engine().cur_num_splats, engine().fwd.splats_w,
+            engine().fwd.splats_s, engine().camera.viewmats,
+            engine().camera.intrins, engine().camera.model_str,
+            engine().camera.distortion_str, engine().camera.dist_coeffs,
+            engine().fwd.aabb, (uint32_t)engine().camera.width,
+            (uint32_t)engine().camera.height, engine().fwd.tile_offsets,
+            engine().fwd.flatten_ids, engine().fwd.macro_log2,
+            engine().fwd.render_Ts, engine().fwd.last_ids, raster_out,
+            distortion_fwd_opt, dist_type, v_render_outputs, v_render_Ts,
+            v_distortion_opt, v_dist_rgb_per_depth, v_splats_w, std::nullopt,
+            false);
+        v_splats_w_out = std::get<0>(tri_bwd);
+        v_splats_s_out = std::get<1>(tri_bwd);
+        engine().fwd.accum_weight = DeviceVector<float>();
+        engine().fwd.accum_mode = DensifyAccumMode::None;
+#else
+        throw std::runtime_error(
+            "engine_loss_step: triangle backward is Vulkan-only (CUDA "
+            "backward launchers are not ported; see "
+            "docs/notes/triangle-splatting.md)");
+#endif
     } else if (engine_primitive_eval3d(engine().primitive)) {
-        // TS-3: triangle raster backward is TS-4's; riding 3DGUT's here would
-        // silently corrupt gradients (the TS-2 handoff's obligation).
-        if (engine().primitive == "triangle")
-            throw std::runtime_error(
-                "engine_loss_step: triangle raster backward lands with TS-4");
         const bool rendered_normal = std::get<2>(engine().fwd.renders).data_ptr() != nullptr;
         auto bwd = engine().primitive == "2dgs" ? rasterize_to_pixels_2dgs_bwd
                    : rendered_normal            ? rasterize_to_pixels_3dgut_normal_bwd
@@ -369,7 +410,8 @@ static void _engine_raster_proj_backward(
             else if (engine().primitive == "mip")   call_qg(projection_mip_backward_quantgrad);
             else if (engine().primitive == "triangle")
                 throw std::runtime_error(
-                    "grad-quant projection backward: triangle lands with TS-4");
+                    "grad-quant projection backward: triangle is not implemented "
+                    "(fp32 non-fused path only; see docs/notes/triangle-splatting.md)");
             else if (engine_primitive_eval3d(engine().primitive)) call_qg(projection_3dgut_backward_quantgrad);
             else throw std::runtime_error("grad-quant projection backward: unknown primitive: " + engine().primitive);
         } else if (engine().primitive == "3dgs") {
@@ -393,10 +435,24 @@ static void _engine_raster_proj_backward(
                 engine().fwd.aabb, v_splats_s_out, v_splats_w_out, nullptr,
                 vp_opt, vb_opt, num_sh_buffer, sh_value_bits, sh_bounds_stride);
         } else if (engine().primitive == "triangle") {
-            // TS-3: triangle projection backward is TS-4's; riding 3DGUT's
-            // here would silently corrupt gradients (the TS-2 handoff).
+            // TS-4: triangle projection backward -- colour chain only; geometry/
+            // hardness/ch grads arrive from the raster backward above. Non-packed,
+            // viewmat grads off. Vulkan-only (CUDA backward launchers unported).
+#ifdef SS_BACKEND_VULKAN
+            projection_triangle_backward(
+                engine().cur_num_splats, engine_color(),
+                engine().fwd.splats_w, engine().camera.viewmats,
+                engine().camera.intrins, engine().camera.model_str,
+                engine().camera.distortion_str, engine().camera.dist_coeffs,
+                engine().fwd.aabb, v_splats_s_out, v_splats_w_out, nullptr,
+                vp_opt, vb_opt, num_sh_buffer, sh_value_bits,
+                sh_bounds_stride);
+#else
             throw std::runtime_error(
-                "engine_loss_step: triangle projection backward lands with TS-4");
+                "engine_loss_step: triangle backward is Vulkan-only (CUDA "
+                "backward launchers are not ported; see "
+                "docs/notes/triangle-splatting.md)");
+#endif
         } else if (engine_primitive_eval3d(engine().primitive)) {
             projection_3dgut_backward(
                 engine().cur_num_splats, engine_color(), engine().fwd.splats_w,

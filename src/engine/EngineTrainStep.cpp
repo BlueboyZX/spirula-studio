@@ -131,11 +131,12 @@ static std::map<std::string, float> _engine_step_fwd_bwd_only(
     engine_bin_tile_claim();
     if (!cfg.optim.use_fused_proj_bwd_optim) engine_leave_fused_path();
     engine().optim.use_fused_proj_bwd_optim = cfg.optim.use_fused_proj_bwd_optim;
-    // Block-wise quantized gradient accumulation: only on the non-FPBO path
-    // (FPBO already avoids fp32 grad buffers) and only when quantization is on.
+    // Block-wise quantized grad accumulation: non-FPBO path, quantization on.
+    // Triangle excluded -- its grads stay fp32 (no quantized path yet, TS-5).
     // Preserves split_batch via the projection-bwd kernel's requantize-accumulate.
     engine().grad.quantize_grad = !cfg.optim.use_fused_proj_bwd_optim &&
-                                  (cfg.optim.quantization_level != 0);
+                                  (cfg.optim.quantization_level != 0) &&
+                                  (engine().primitive != "triangle");
     engine().grad.fp32_geometry = cfg.optim.keep_fp32_geometry_grad;
 
     _set_cur_cam_indices(bilagrid_cam_indices);

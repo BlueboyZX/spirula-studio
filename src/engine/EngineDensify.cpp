@@ -223,6 +223,11 @@ static float _min_relocate_share(const DensifyConfig& cfg, int step, int max_ste
 
 int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
     StepTimingScope timing(StepPart::Densify, StepScale::Splats);
+    // TS-5 triangle: densify/prune/noise not ported -- the native path keys on
+    // radii (triangles have none) and split/clone copies lack hardness/ch_coeffs,
+    // so grown splats would seed dead. Port is follow-up (triangle-splatting.md).
+    if (engine().primitive == "triangle")
+        return 0;
     int64_t cur_num_splats = engine().cur_num_splats;
     int64_t max_num_splats = engine().max_num_splats;
     bool quantize_sh = engine().optim.sh_quantize_enabled();
