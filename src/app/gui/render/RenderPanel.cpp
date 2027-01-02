@@ -72,8 +72,8 @@ const Msg* const kCodecs[kNumCodecs] = {&msg::codec_h264, &msg::codec_h265, &msg
 const int kCodecOrder[kNumCodecs] = {0, 1, 2, 4, 3};
 // The splat primitives a model can be rendered as: the automatic choice,
 // then ViewportPanel's names.
-constexpr int kNumPrimitives = 5;
-const char* const kPrimitives[kNumPrimitives] = {"", "3dgs", "mip", "3dgut", "2dgs"};
+constexpr int kNumPrimitives = 6;
+const char* const kPrimitives[kNumPrimitives] = {"", "3dgs", "mip", "3dgut", "2dgs", "triangle"};
 
 // Keys the whole panel answers to, beside the viewport's own. A key is an
 // identifier, so it never gets translated.

@@ -18,6 +18,7 @@ the detail.
 | [notes/compare-view.md](notes/compare-view.md) | showing several models at once: engine scene slots, the shared navigation frame |
 | [notes/cloud-registration.md](notes/cloud-registration.md) | placing one model onto another with no initial guess: search, refinement, when it refuses |
 | [notes/2dgs.md](notes/2dgs.md) | the 2DGS surfel primitive: how it rides the eval3d path and 3DGS storage, the fragment, the preset weights and the measurements behind them |
+| [notes/triangle-splatting.md](notes/triangle-splatting.md) | the opaque-triangle primitive: the Python-era design reconstructed from git history, why the native rewrite never ported it, the registration seams, the port plan, the gradient-verification plan and the soup-to-mesh wiring |
 | [notes/mesh-field.md](notes/mesh-field.md) | the meshing field: the per-pixel depth profile, how the cameras' views are fused, the density term, sealing free space no camera connects to; what was tried |
 | [notes/tsdf.md](notes/tsdf.md) | TSDF meshing: adaptive fusion over the splat samples, the uniform-grid volume of the 2DGS paper, and how each compares with the opacity field |
 | [notes/mesh-merge.md](notes/mesh-merge.md) | the mesh merge: edge collapse under footprint, thickness and colour limits, its block-parallel queue, results |
