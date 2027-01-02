@@ -774,6 +774,11 @@ void engine_fused_proj_bwd_optim_step(int step, const OptimConfig& cfg) {
         call_dispatch(&fused_projection_bwd_optimizer_3dgs);
     } else if (engine().primitive == "mip") {
         call_dispatch(&fused_projection_bwd_optimizer_mip);
+    } else if (engine().primitive == "triangle") {
+        // TS-3: the fused triangle backward/optimizer is TS-4's; riding
+        // 3DGUT's here would silently corrupt state (the TS-2 handoff).
+        throw std::runtime_error(
+            "engine_fused_proj_bwd_optim_step: triangle lands with TS-4");
     } else if (engine_primitive_eval3d(engine().primitive)) {
         call_dispatch(&fused_projection_bwd_optimizer_3dgut);
     } else {

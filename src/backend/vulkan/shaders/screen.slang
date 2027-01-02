@@ -65,3 +65,21 @@ void scrg_store(float* r, float3 scale, float opac, float3 rgb) {
     r[SCRG_RGB + 1] = rgb.y;
     r[SCRG_RGB + 2] = rgb.z;
 }
+
+// ---- Triangle (TS-3) -------------------------------------------------------
+[ForceInline]
+float* scrt_row(float* s, int i) { return s + SCRT_STRIDE * i; }
+
+[ForceInline]
+float scrt_opac(float* r) { return r[SCRT_OPAC]; }
+[ForceInline]
+float3 scrt_rgb(float* r) {
+    return float3(r[SCRT_RGB], r[SCRT_RGB + 1], r[SCRT_RGB + 2]);
+}
+[ForceInline]
+void scrt_store(float* r, float opac, float3 rgb) {
+    r[SCRT_OPAC] = opac;
+    r[SCRT_RGB] = rgb.x;
+    r[SCRT_RGB + 1] = rgb.y;
+    r[SCRT_RGB + 2] = rgb.z;
+}
