@@ -143,17 +143,18 @@ struct CheckpointData {
     size_t sh = kNoRange, values = kNoRange, bounds = kNoRange;
     size_t bg = kNoRange, matrix = kNoRange, bg_count = 0;
     size_t score = kNoRange;
+    size_t hardness = kNoRange, ch = kNoRange;
     bool refinement_score = false;
 
     int64_t chunk_rows() const {
         // Both quantization layouts restart on a 256-splat boundary.
         return std::max<size_t>(256, spirula::kFileBufferBytes /
-            ((spirula::splat_ply_row_floats(basis) + int(refinement_score)) * sizeof(float)) / 256 * 256);
+            ((spirula::splat_ply_row_floats(basis, primitive) + int(refinement_score)) * sizeof(float)) / 256 * 256);
     }
 
     uint64_t writer_bytes(int height) const {
         const size_t rows = size_t(std::min(splats, chunk_rows()));
-        const size_t row_bytes = (spirula::splat_ply_row_floats(basis) + int(refinement_score)) * sizeof(float);
+        const size_t row_bytes = (spirula::splat_ply_row_floats(basis, primitive) + int(refinement_score)) * sizeof(float);
         const size_t ply = rows * (row_bytes + sizeof(int64_t) +
                                    (refinement_score ? sizeof(float2) : 0));
         // RGB, predictor and encoder storage, including vector growth and encoded bytes.
@@ -240,6 +241,13 @@ static Capture describe_checkpoint(bool full, bool refinement_score = false) {
     d.scales = capture.view(s.world.scales.data_ptr(), n);
     d.opacity = capture.view(s.world.opacities.data_ptr(), n);
     d.dc = capture.view(s.world.features_dc.data_ptr(), n);
+    if (d.primitive == "triangle") {
+        if (!s.world.hardness.data_ptr() || !s.world.ch_coeffs.data_ptr())
+            throw std::runtime_error(
+                "engine_save_checkpoint: triangle world attributes (hardness, ch_coeffs) are not allocated yet");
+        d.hardness = capture.view(s.world.hardness.data_ptr(), n);
+        d.ch = capture.view(s.world.ch_coeffs.data_ptr(), n * 2);
+    }
     d.quant = k > 0 && s.world.sh_value_quantize_enabled();
     d.sh_bits = s.world.sh_value_bits;
     if (d.quant) {
@@ -318,7 +326,7 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
     const bool quant = d.quant, fpbo = d.fpbo;
     const int bits = d.sh_bits;
     const ShQuantAddr addr = sh_quant_addr((uint32_t)K, fpbo ? 0 : 256);
-    const int row_floats = spirula::splat_ply_row_floats(basis) + int(d.refinement_score);
+    const int row_floats = spirula::splat_ply_row_floats(basis, d.primitive) + int(d.refinement_score);
     const int64_t chunk_rows = d.chunk_rows();
     const size_t max_rows = size_t(std::min(N, chunk_rows));
     ply << spirula::splat_ply_header(0, basis, d.primitive, y_up, camera_hash, d.refinement_score);
@@ -327,7 +335,8 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
     std::vector<float4> h_quats;
     std::vector<float> h_opacity, buf(max_rows * row_floats), writing(device ? buf.size() : 0);
     std::vector<uint8_t> h_values;
-    std::vector<float2> h_limits, h_score;
+    std::vector<float2> h_limits, h_score, h_hard;
+    std::vector<float3> h_chc;
     std::vector<int64_t> indices(max_rows);
     std::future<void> pending;
     int64_t kept = 0;
@@ -342,6 +351,8 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
         const auto* opacity = view(h_opacity, d.opacity, first, n);
         const auto* dc = view(h_dc, d.dc, first, n);
         const auto* score = d.score != kNoRange ? view(h_score, d.score, first, n) : nullptr;
+        const auto* hardness = d.hardness != kNoRange ? view(h_hard, d.hardness, first, n) : nullptr;
+        const auto* ch = d.ch != kNoRange ? view(h_chc, d.ch, first * 2, n * 2) : nullptr;
         const uint8_t* values = nullptr;
         const float2* limits = nullptr;
         const float3* sh = nullptr;
@@ -365,7 +376,12 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
                 std::isfinite(q.z) && std::isfinite(q.w);
             if (!quant)
                 for (int j = 0; valid && j < K; ++j) valid = finite3(sh[i*K+j]);
-            if (valid && opacity[i] >= -5.5373f &&
+            if (hardness && ch)
+                valid = valid && std::isfinite(hardness[i].x) && std::isfinite(hardness[i].y) &&
+                    finite3(ch[i * 2]) && finite3(ch[i * 2 + 1]);
+            // Triangle opacity is linear (hardness.x), so the logit floor is
+            // a Gaussian rule; triangles filter on finiteness alone.
+            if (valid && (hardness != nullptr || opacity[i] >= -5.5373f) &&
                 std::max({scales[i].x, scales[i].y, scales[i].z}) > -40.0f)
                 indices[rows++] = i;
         }
@@ -397,7 +413,14 @@ static void write_ply(std::ostream& ply, const CheckpointData& d,
                 row[p++] = opacity[i];
                 row[p++] = scales[i].x; row[p++] = scales[i].y; row[p++] = scales[i].z;
                 std::copy(quat, quat+4, row+p);
-                if (d.refinement_score) row[p+4] = score ? score[i].x : 0.0f;
+                p += 4;
+                if (hardness && ch) {
+                    row[p++] = hardness[i].x;
+                    row[p++] = hardness[i].y;
+                    row[p++] = ch[i*2].x; row[p++] = ch[i*2].y; row[p++] = ch[i*2].z;
+                    row[p++] = ch[i*2+1].x; row[p++] = ch[i*2+1].y; row[p++] = ch[i*2+1].z;
+                }
+                if (d.refinement_score) row[p++] = score ? score[i].x : 0.0f;
             }
         }
         const auto write = [&ply, rows, row_floats](const float* data) {

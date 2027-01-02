@@ -35,7 +35,7 @@ struct SplatFileInfo {
     int64_t num = 0;
     int sh_degree = 0;
     int sb_lobes = 0;
-    std::string primitive;  // "", "mip" or "2dgs"
+    std::string primitive;  // "", "mip", "2dgs" or "triangle"
     bool y_up = false;      // stored in SuperSplat's Y-up frame (SplatYUp.h)
     bool linear = false;    // linear Rec.709 colour; only GLB can say so
     UsdIgnored usd;

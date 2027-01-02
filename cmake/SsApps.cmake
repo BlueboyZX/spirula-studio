@@ -514,6 +514,10 @@ add_test(NAME splat_formats_test COMMAND splat_formats_test)
 set_tests_properties(splat_formats_test PROPERTIES LABELS "cpu;headless" TIMEOUT 300)
 add_test(NAME mesh_format_roundtrip COMMAND mesh_format_roundtrip)
 set_tests_properties(mesh_format_roundtrip PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
+add_test(NAME triangle_ply_test COMMAND triangle_ply_test)
+set_tests_properties(triangle_ply_test PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
+add_test(NAME triangle_soup_test COMMAND triangle_soup_test)
+set_tests_properties(triangle_soup_test PROPERTIES LABELS "cpu;headless" TIMEOUT 60)
 
 # Optional independent codec for tests; the application has no WebP dependency.
 find_path(SS_TEST_WEBP_INCLUDE_DIR webp/decode.h)
