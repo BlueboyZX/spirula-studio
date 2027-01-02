@@ -3,14 +3,14 @@
 //     spirula-mesh <checkpoint> [--data <dir>] [--format ply,glb]
 //                 [--color none,vertex,texture] [--flag value ...]
 //
-// <checkpoint> is a run directory (containing config.json and a step-*.ckpt/
-// folder), a *.ckpt directory, or a splat.ply file directly. The dataset
-// (for camera-based occupancy + colors) defaults to config.json's `data`;
-// pass --no-data to mesh from Gaussian densities only.
+// <checkpoint> is a run directory (config.json + step-*.ckpt/), a *.ckpt
+// directory, or a splat.ply directly. The dataset (camera-based occupancy +
+// colors) defaults to config.json's `data`; --no-data meshes from densities.
 //
 // It loads the un-activated Gaussians from the checkpoint PLY, parses the
 // dataset with the same C++ parsers the CLI trainer uses, and calls
-// meshing::generate_mesh (Meshing.h) for the heavy lifting.
+// meshing::generate_mesh (Meshing.h). A triangle-tagged checkpoint skips
+// the volumetric pipeline: TriangleSoup.h derives the mesh from the rows.
 
 #include "app/RunReport.h"
 #include "app/Tools.h"

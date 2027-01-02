@@ -9,10 +9,22 @@ must occupy in the native tree, and plan the port subsystem by subsystem. They
 are the design authority for the triangle-port work; the port completes the
 maintainer's own migration rather than introducing a foreign primitive.
 
-Status: **design only — nothing here is implemented in the native tree yet.**
-Native primitives are `3dgs` / `mip` / `3dgut` / `2dgs`
-(`src/engine/EngineState.h:26-51`); there is no triangle primitive anywhere in
-`src/` or `viewer/` today.
+Status: **partially implemented.** The triangle primitive trains end-to-end
+natively (Vulkan; CUDA forward), exports a triangle-tagged splat PLY and feeds
+`spirula mesh` through TriangleSoup, the OpaqueStrategy annealing schedule is
+implemented as the opt-in `anneal_enable` setting (TS-5c) and now maps the
+learned raw logit through the reference's sigmoid curve —
+`floor + (1−floor)·σ(logit)` (QUAL-3; TS-5c deviation 1 resolved; checkpoints
+record the parameterization as `triangle_opacity_format` in state.json) — and
+the densification port is implemented as the opt-out `triangle_densify_enable`
+setting (TS-5b, default ON): midpoint subdivision + MCMC relocation + geometry
+freeze + triangle MCMC noise, host-side, with attribute carry; OFF reproduces
+the fixed seed count. Under `--speed` levels the triangle keeps the level's
+run length but not the short-run compression bundle — its densify schedule is
+absolute-step against the run's own horizon, so compression churns the cap
+early (QUAL-2; see [quality campaign](#quality-campaign-cadence--inherited-recipe-audit)).
+The Gauss-Newton Hessian diagonal remains **design
+only** (second-order optimizer workstream) — see the port plan below.
 
 ## Citation convention
 
@@ -368,21 +380,195 @@ receipts part of the PR, not a post-hoc surprise.
 `OpaqueStrategy` (`opaque.py`) maps onto the native densify/optim path as
 follows — some mechanisms already exist natively, some are new:
 
-- **Opacity-floor + hardness schedules** → native per-step schedules feeding
-  the world row (new; no `3dgs`/`2dgs` analogue ramps opacity to ~1).
-- **MCMC relocation, prob = opacity × radius** → native relocate
-  (`Relocation.cu`); the probability and the mask unions (oversize, low
-  opacity, hard prune, floater, quantile) are new policy.
-- **Split densification** (`8e610908`) → native split is a long-axis quat/scale
-  split (`Relocation.cu:47-68`); triangles need subdivision rather than an
-  axis split — the one genuinely new densify geometry.
-- **Geometry-optimizer freeze near end** (`43d726de`) → native optimizer
-  parameter gating.
-- **Gauss-Newton Hessian diagonal** (`PrimitiveOpaqueTriangle.cuh:587`) and
-  **dedicated MCMC noise** (`8eac234d`) → native second-order optimizer +
-  noise kernels, triangle variants.
+- **Opacity-floor + hardness schedules** — implemented as the opt-in
+  `anneal_enable` setting (TS-5c): the per-step ramps resolve in
+  `build_step_config` and feed the world row after the optimizer; no
+  `3dgs`/`2dgs` analogue ramps opacity to ~1.
+- **MCMC relocation, prob = opacity × radius** — implemented (TS-5b) as a
+  host-side branch in `EngineDensify.cpp`: sampled parents subdivide into the
+  dead slots; the probability is mapped opacity × max world-space edge (the
+  live reference `_get_probs` is sigmoid-only — its radius term is commented
+  out; documented in code). Mask unions: non-finite opacity, min opacity in
+  the refine window, hard prune at the warmup epoch, floater band against the
+  anneal floor; the quantile cut stays dead (`if False:` in the reference).
+- **Split densification** (`8e610908`) — implemented (TS-5b): midpoint 1→4
+  subdivision (`TriangleDensify.h`), replacing the long-axis quat/scale split
+  (`Relocation.cu:47-68`) that triangles cannot use; children carry hardness,
+  ch_coeffs, features_dc and features_sh by row index.
+- **Geometry-optimizer freeze near end** (`43d726de`) — implemented (TS-5b):
+  geometry channels zero their LR past (29/30)·run via the native `lr <= 0`
+  skip channel; colors keep learning.
+- **Dedicated MCMC noise** (`8eac234d`) — implemented (TS-5b): per-step mean
+  jitter from `pendensify.slang`'s edge-covariance kernel, gated by the
+  anneal-floor band; runs every step including past the freeze, at the
+  pre-freeze amplitude.
+- **Gauss-Newton Hessian diagonal** (`PrimitiveOpaqueTriangle.cuh:587`) —
+  remains **design only**: second-order optimizer workstream.
 - Scale clipping (`max_scale2d`/`max_scale3d`) and the `radii`/`max_blending`
-  state → native densify state.
+  state — cut with reasons: the reference's clip thresholds default to `inf`
+  (no-ops), and triangles have no radii; the mask unions use the opacity /
+  hardness analogues above instead.
+
+## Quality campaign: cadence under speed levels + inherited-recipe audit
+
+The 2026-12 quality campaign (cards QUAL-1/QUAL-2) measured the triangle
+recipe against the `3dgs` baseline on bicycle @30k — harness convention:
+avg = mean over the 25 interval evals, final = the last eval; every run
+banked under the QUAL-2 card — and fixed one recipe defect.
+
+### The preset×cadence interaction
+
+`--speed` levels pace a SHORT run: balanced/fast/ultrafast compress every
+densify schedule step-count by `schedule_scale` (1/30), double the rates for
+the first quarter of the run (`rate_boost`), reset split parents and start
+split-opacity quick (`kTrainSpeedFields`). That bundle is right for a
+translucent primitive racing a short budget. It is wrong for the triangle:
+its densify schedule is stated in ABSOLUTE steps against the run's own
+horizon (the reference recipe), and compressing it churns the 1M cap early —
+cap at ~step 170 with ~3000 densify rounds and 26k+ dead splats, versus cap
+at ~step 5300 with 299 rounds uncompressed. The uncompressed cadence is
+worth +0.74 dB avg (bicycle @30k: 21.357 quality-preset vs 20.615 balanced).
+
+### The fix
+
+`train_resolve_macros` applies the compression bundle only when
+`primitive != "triangle"` (commit `59d42da6`). The triangle keeps the level's
+run length but not the bundle, so `--speed balanced` gives a triangle the
+reference densify cadence without the quality-preset trick. Every other
+primitive resolves byte-identically — the `compress` branch puts the same
+fields as before — proven by receipt: a 3DGS balanced @30k run on the new
+binary lands 25.655/26.488 avg/final against the saved 25.680/26.517, inside
+the run-to-run noise floor, the diff being triangle-gated. The pre-fix
+triangle behavior stays reachable: the bundle's five fields are ordinary
+editable flags and a hand-set value always wins over level resolution
+(`train_config_test` pins both the exemption and the escape hatch).
+
+### Receipts (bicycle @30k, ON+ON unless noted)
+
+| run | binary | avg PSNR | final PSNR | avg SSIM | cap@step | rounds | dead max |
+|---|---|---|---|---|---|---|---|
+| E1b old balanced | pre-fix | 20.615 | 21.883 | 0.4870 | ~170 | ~2999 | 26716 |
+| E2 quality preset | pre-fix | 21.357 | 22.357 | 0.5132 | ~5300 | 299 | 9114 |
+| R1 balanced (action #1) | post-fix | 21.307 | 22.206 | 0.5125 | 5300 | 299 | 9428 |
+
+R1 vs E2: −0.050 avg / −0.151 final — inside the 0.23 dB run-to-run floor
+(the same-config determinism pair spreads 0.014 avg / 0.216 max per eval;
+TS-5b smokes spread 0.31). Verdict: the quality-preset cadence is reached
+natively under `--speed balanced`, +0.692 avg / +0.323 final over the old
+balanced behavior.
+
+### Inherited-recipe audit + sweep (action #2)
+
+Every per-splat reg and loss weight the trainer populates for a triangle run
+was enumerated against what the triangle forward actually reads (full trace
+banked under the QUAL-2 card). Summary:
+
+- Live-and-suspect inherited terms — all CLI-exposed, all swept at ON+ON
+  @30k on the action-#1 cadence: `scale_reg` (constant shrink pressure on
+  log-scales; the triangle's scales ARE its extent), `erank_reg` (isotropy
+  pressure against the parked-scale shape parameter), `dc_reg` (L2 pull of
+  the base color toward 0). The reference OpaqueStrategy has no such terms.
+- Dead columns: `opacities` and `features_sh` are still allocated, seeded
+  and Adam-churned, but the triangle forward reads hardness.x + DC/ch only —
+  `opacity_reg`/`sh_reg` act on columns that cannot reach the render on
+  sRGB datasets (opacity feeds the DC/SH color trust radius on linear-color
+  datasets). Documented, predicted-null, not swept.
+- Modality/weight-gated off on bicycle: alpha loss (no mask), normal
+  supervision (no GT), distortion regs (weight 0), depth terms (weight 0).
+- `quat_norm_reg` redundant (the projection normalizes); `sb_reg` inert
+  (lobes 0); decay/pca/overexposure weights 0.
+
+Sweep verdict (Δ vs R1, 21.307 avg / 22.206 final): `--scale-reg 0`
+21.304/22.289 (null); `--erank-reg 0` 21.387/22.386 (+0.080/+0.180 — below
+the noise floor) at 6.7x the wall time (9749 s vs 1444 s; the profile is
+slow from step 0 and sustains ~350 ms/step vs R1's 20-90, consistent with
+anisotropy-free elongated triangles raising raster cost — recorded, not
+chased); `--dc-reg 0` 21.319/22.447 (+0.012 avg — null; the +0.241 final
+point is single-eval noise — the determinism pair moves single evals up to
+0.216). No inherited reg shows headroom beyond run-to-run noise → no code
+change from the audit (a measured negative), and no stacked win to bank.
+
+### Residual
+
+Recommended config (default recipe on the action-#1 cadence, R1) 21.307 avg
+/ 22.206 final vs the 3DGS baseline 25.680 / 26.517: residual ≈ 4.37 dB avg
+/ 4.31 final @30k. The best measured cell (erank-reg 0; +0.08/+0.18 over R1,
+within noise, 6.7x cost) leaves ≈ 4.29 / 4.13. The recipe is no longer the
+binding constraint at this budget; the opacity-parameterization workstream
+(QUAL-3, gated on this card) is the next lever.
+
+### Opacity parameterization: sigmoid reparameterization (QUAL-3, phase 2b)
+
+The residual's co-primary suspect (QUAL-1 action #3): the reference learns a
+**raw logit** per splat and renders `floor + (1−floor)·sigmoid(logit)`
+(`opaque.py:57-59`, applied at forward time in `model.py:999-1001`); the
+native port learned **linear opacity** directly in `hardness.x` (TS-5c
+deviation 1, the affine floor lift — chosen because no sigmoid
+reparameterization existed in the native feed then). QUAL-3 ports the
+reference curve. Design decisions (round log, 2026-12-29):
+
+- **Where the sigmoid lives: the TS-5c feed hook (device write-back), not
+  the kernel.** `engine_anneal_feed_step` already owns the per-step floor
+  remap, the shadow bookkeeping ("no compounding"), resume re-init, and the
+  densify carry; the port swaps its affine map for
+  `col ← floor + (1−floor)·σ(raw)`. The kernel-side alternative (logit in
+  `hardness.x`, map inside `evaluate_alpha_opaque_triangle` so Slang autodiff
+  derives the σ′ VJP) would need a new per-step floor uniform through the
+  triangle launchers + CUDA codegen regen + parity/FD signature changes — a
+  kernel API change this card does not carry. The feed hook reaches the
+  identical functional map with zero shader/codegen surface.
+- **Documented deviation vs the reference autograd.** Adam's moments live on
+  the mapped column; the feed transfers Adam's column-space delta into the
+  logit shadow (`raw += col_adam − written`, the TS-5c identity, unchanged).
+  The reference scales Adam's gradient by `(1−floor)·σ′(x)` before
+  normalization. Adam's scale-invariance plus the sigmoid's soft saturation
+  preserve the parameterization's qualitative effect — opacity motion
+  proportional to σ′ near the 0.9999 floor, so saturated splats self-stabilize
+  instead of being pushed linearly past it. The 30k receipt adjudicates
+  sufficiency.
+- **Column semantics.** `hardness.x` (device column, shader input, checkpoint
+  column, splat-PLY export) stays the **mapped** opacity when annealing is
+  on — render-correct everywhere, shader untouched, FD/parity magnitudes
+  unchanged by construction. The **logit** is the persistent learned
+  parameter, held in the anneal shadow. Anneal off: unchanged TS-5 linear
+  behavior (byte-preservation discipline).
+- **Checkpoint format.** Saved files keep the mapped (linear-range) column —
+  `.npy` slot dumps and `splat.ply` exports are format-identical to before.
+  The parameterization is recorded in `state.json`:
+  `triangle_opacity_format: "sigmoid_v1"` (anneal-on triangle run) /
+  `"linear_v1"` (anneal-off triangle run), plus `triangle_anneal_floor`
+  (the floor at save time). Resume under `sigmoid_v1` recovers the logit
+  exactly where invertible: `raw = σ⁻¹((col − floor_save)/(1 − floor_save))`,
+  clamped at the float32 domain edge (splat opacity within ~1e-7 of the floor
+  or of 1 — invisible by construction); the column needs no rewrite (already
+  render-correct), and the first live feed re-derives it under the live
+  floor. Triangle checkpoints **without** the marker (pre-port, affine era)
+  fail loudly on load — never silently misread; migration = re-run (campaign
+  checkpoints are reproducible).
+- **Shadow mechanics.** The shadow grows-only and gains an init flag: a row
+  the feed sees for the first time (densify tail, resume) recovers its logit
+  from the column via the same σ⁻¹ rule instead of the affine-era
+  "treat the column as raw" identity; seeded/carried rows keep the delta
+  identity. `engine_anneal_shadow_carry` copies the flag with the pairs.
+- **Seeding.** `engine_seed_triangle_attrs` keeps its linear-target API
+  (default 0.1): the column starts at the linear target as before, and the
+  first feed recovers `raw = σ⁻¹(target)` — the starting column is
+  byte-identical to the affine-era seed (floor 0 pre-warmup), with the logit
+  parameterization given its natural starting point. The call records
+  whether the run is sigmoid-parameterized (checkpoint marker).
+- **Densify gate.** The noise gate's probability quantity becomes the exact
+  reference `_get_probs` value — bare `σ(logit) = (col − floor)/(1 − floor)`
+  under the sigmoid parameterization (no second sigmoid); anneal-off keeps
+  the TS-5b `σ(col)` behavior. Relocate masks keep comparing the **mapped**
+  column against the prune/floater thresholds, exactly as the reference
+  compares `map_opacities` — the sigmoid changes the raw distribution, not
+  the mask input semantics (QUAL-1 action #3 audit: no anneal-floor ×
+  kill-mask interaction; the mapped column is now strictly bounded in
+  `(floor, 1)` where the affine raw could exceed 1 — no new dead zone, since
+  late-run col ≥ floor → 0.9999 clears both prune thresholds as before).
+- **Gradient receipts.** No shader change → no codegen regen; `triangle_grad_test`
+  and the parity fixtures re-run unchanged (the FD harness tests the device
+  VJPs, which the feed-hook placement leaves untouched).
 
 ## Export & mesh wiring (answering issue #7)
 
@@ -450,8 +636,12 @@ representation the maintainer said they would pursue.
   issue #7? (The decision this card's intent check surfaces.)
 - Primitive tag: confirm `triangle` (vs an alternative).
 - Is `hardness.x` the strategy's `opacities` tensor, or a separate parameter
-  mapped to it? The Python model/trainer wiring (`model.py`, `trainer.py`)
-  should be read to pin the exact packing before the raster card lands.
+  mapped to it? — **Resolved (QUAL-3 recon + port):** the reference keeps the
+  learned raw logits in `params["opacities"]` and applies `map_opacities` at
+  forward time (`model.py:999-1001`); the native `hardness.x` is the **mapped**
+  column (the shader's input, the checkpoint column), and the logit lives in
+  the anneal shadow. QUAL-3 ports the reference curve itself — see
+  [opacity parameterization](#opacity-parameterization-sigmoid-reparameterization-quality-3-phase-2b).
 - Mesh MVP: direct soup→PLY mesh (matches `export_ply_triangle.py`), with
   cleanup/remesh as a follow-up — confirmed?
 - Is a native standalone-viewer triangle mode in scope, or is soup-as-mesh

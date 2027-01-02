@@ -39,7 +39,9 @@ std::string format_label(SplatFormat f, const ExportOptions& o) {
 }
 
 const char* primitive_label(const std::string& p) {
-    return p == "3dgut" ? "3DGUT" : p == "2dgs" ? "2DGS" : p == "mip" ? "mip" : "3DGS";
+    return p == "triangle" ? "Triangle"
+           : p == "3dgut"  ? "3DGUT"
+                           : p == "2dgs" ? "2DGS" : p == "mip" ? "mip" : "3DGS";
 }
 
 std::string number(float v) {

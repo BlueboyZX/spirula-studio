@@ -274,6 +274,10 @@
     "TrainFields.h:splat_color_transfer_help": {
       "reason": "Changes how high-range splat values explain clipped inputs and requires matching viewer transfer plus zero overexposure regularization. Human decision needed on presenting these coupled requirements.",
       "usage": "src/app/gui/ConfigUI.cpp generated splat_color_transfer row; src/app/cli/main.cpp training flag help"
+    },
+    "TrainFields.h:primitive_help": {
+      "reason": "Five primitive choices each carry their own bullet; the four-item list cap forces dropping or pairing a choice's help. Reviewed exception: one bullet per choice is preferred; a five-item layout or shorter per-choice wording is the alternative.",
+      "usage": "src/app/gui/ConfigUI.cpp generated primitive row; src/app/gui/TrainScreen.cpp primitive_help hover; src/app/cli/main.cpp training flag help"
     }
   }
 }

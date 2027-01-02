@@ -244,7 +244,7 @@ int64_t engine_bin_finer_isects() {
 }
 
 void forward_3dgs(
-    std::string primitive,   // "3dgs", "mip", "3dgut", "2dgs"
+    std::string primitive,   // "3dgs", "mip", "3dgut", "2dgs" or "triangle"
     int sh_degree,
     bool packed,
     bool output_median,      // also emit per-pixel median depth
@@ -291,6 +291,9 @@ void forward_3dgs(
     engine().fwd.accum_weight = DeviceVector<float>();
     engine().fwd.accum_mode = DensifyAccumMode::None;
 
+    // The six-row world layout every non-triangle launcher's WorldBuffer :
+    // TensorArray<6> consumes (FIX-B): triangle-only rows are appended only
+    // for triangle, so an 8-row vector never reaches the six-row contract.
     std::vector<DeviceTensorFloat2D> in_splats = {
         DeviceTensorFloat2D(engine().world.means),         // [N, 3]
         DeviceTensorFloat2D(engine().world.quats),         // [N, 4]
@@ -298,11 +301,13 @@ void forward_3dgs(
         DeviceTensorFloat2D(engine().world.opacities),     // [N, 1]
         DeviceTensorFloat2D(engine().world.features_dc),   // [N, 3]
         DeviceTensorFloat2D(engine().world.features_sh),   // [N, K * 3]
-        // Triangle-only attributes (empty for every other primitive); the
-        // triangle projection consumes them when it lands.
-        DeviceTensorFloat2D(engine().world.hardness),      // [N, 2]
-        DeviceTensorFloat2D(engine().world.ch_coeffs),    // [N, 2 * 3]
     };
+    if (primitive == "triangle") {
+        // Triangle-only attributes (TS-2/TS-3); the triangle projection and
+        // backward consume rows 6/7. Every other primitive keeps six rows.
+        in_splats.push_back(DeviceTensorFloat2D(engine().world.hardness));  // [N, 2]
+        in_splats.push_back(DeviceTensorFloat2D(engine().world.ch_coeffs)); // [N, 2 * 3]
+    }
     engine().fwd.splats_w = in_splats;
 
     DeviceTensor2D<uint2> aabb_q;
