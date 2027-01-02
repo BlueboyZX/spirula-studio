@@ -240,6 +240,12 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(bool, triangle_densify_enable, true, "splats", "advanced", "")        \
     X(float, triangle_densify_noise_lr, 500000.0f, "splats", "advanced", "") \
                                                                              \
+    /* Paper parity (Master "b", 2027-01-01): the triangle color is the       \
+       per-triangle c of Held et al. (arXiv:2505.19175). OFF gates the        \
+       per-vertex ch_coeffs Adam update, so ch stays at its seed (zero)       \
+       for the whole run. Default ON = current behavior. */                  \
+    X(bool, triangle_ch_enable, true, "splats", "advanced", "")               \
+                                                                             \
     /* ==== detail -- how many splats there are and where they go ==== */    \
     X(std::string, quality, "medium", "detail", "basic", "low|medium|high|ultra") \
     X(std::string, speed, "quality", "detail", "basic", "quality|balanced|fast|ultrafast") \
