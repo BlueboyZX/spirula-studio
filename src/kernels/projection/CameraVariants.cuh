@@ -24,3 +24,14 @@
 #define SS_FOR_EACH_FORWARD_CAMERA_VARIANT(F) \
     SS_FOR_EACH_CAMERA_VARIANT(F)             \
     F(ORTHOGRAPHIC, None)
+
+// Triangle gating (TS-1, docs/notes/triangle-splatting.md): the ray-triangle
+// test is lens-exact for PINHOLE and FISHEYE only. Must match
+// kTriangleCameraVariants in tools/codegen/generate_kernel_instantiation.py.
+#define SS_FOR_EACH_TRIANGLE_CAMERA_VARIANT(F) \
+    F(PINHOLE, None)          \
+    F(PINHOLE, OpenCV)        \
+    F(PINHOLE, ThinPrism)     \
+    F(FISHEYE, None)          \
+    F(FISHEYE, OpenCV)        \
+    F(FISHEYE, ThinPrism)

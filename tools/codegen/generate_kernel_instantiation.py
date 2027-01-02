@@ -28,6 +28,18 @@ kCameraVariants = [
     ("CameraModelType::EQUIRECTANGULAR", "CameraDistortionType::None"),
 ]
 
+# Triangle gating (TS-1, docs/notes/triangle-splatting.md): the ray-triangle
+# test is lens-exact for PINHOLE and FISHEYE only. Must match
+# SS_FOR_EACH_TRIANGLE_CAMERA_VARIANT in src/kernels/projection/CameraVariants.cuh.
+kTriangleCameraVariants = [
+    ("CameraModelType::PINHOLE", "CameraDistortionType::None"),
+    ("CameraModelType::PINHOLE", "CameraDistortionType::OpenCV"),
+    ("CameraModelType::PINHOLE", "CameraDistortionType::ThinPrism"),
+    ("CameraModelType::FISHEYE", "CameraDistortionType::None"),
+    ("CameraModelType::FISHEYE", "CameraDistortionType::OpenCV"),
+    ("CameraModelType::FISHEYE", "CameraDistortionType::ThinPrism"),
+]
+
 # DensifyAccumMode (primitives/Primitive.cuh): how the raster backward reduces
 # the densification error map to one score per splat.
 kAccumModes = [
@@ -445,6 +457,41 @@ def generate_RasterizationEval3DBwd():
         includes = [(include, kernel)] * len(map_body)
         generate_kernel_instantiation(prefix, definition, map_header, map_body, includes)
 
+def generate_ProjectionTriangleFwd():
+    # TS-7: triangle projection forward (PINHOLE/FISHEYE only, TS-1 gating).
+    # No SplatPrimitive axis -- the triangle device math lives in
+    # generated/primitive_opaque_triangle.cuh, shared by both backends.
+    definition = extract_kernel_definition(
+        "kernels/projection/ProjectionTriangleFwd.cu",
+        "projection_triangle_fwd_kernel_wrapper")
+    kernel = "kernels/projection/ProjectionTriangleFwd_kernel.cuh"
+    map_header = [None, None]
+    map_body = [(cam, dist) for cam, dist in kTriangleCameraVariants]
+    includes = [(kernel,)] * len(map_body)
+    generate_kernel_instantiation("ProjectionTriangleFwd", definition,
+                                  map_header, map_body, includes)
+
+
+def generate_RasterizationTriangleFwd():
+    # TS-7: triangle rasterizer forward. Every distortion channel set (the
+    # triangle always renders a normal), median x score, PINHOLE/FISHEYE only.
+    definition = extract_kernel_definition(
+        "kernels/raster/RasterizationTriangleFwd.cu",
+        "rasterize_to_pixels_triangle_fwd_kernel_wrapper")
+    kernel = "kernels/raster/RasterizationTriangleFwd_kernel.cuh"
+    map_header = [None, None, None, None, None]
+    map_body = [
+        (cam, dist, dt, median, score)
+        for cam, dist in kTriangleCameraVariants
+        for dt in kDistTypes2DGS
+        for median in ("true", "false")
+        for score in ("true", "false")
+    ]
+    includes = [(kernel,)] * len(map_body)
+    generate_kernel_instantiation("RasterizationTriangleFwd", definition,
+                                  map_header, map_body, includes)
+
+
 generate_ProjectionFwd()
 generate_ProjectionBwd()
 generate_ProjectionBwdQuantGrad()
@@ -453,6 +500,8 @@ generate_RasterizationFwd()
 generate_RasterizationBwd()
 generate_RasterizationEval3DFwd()
 generate_RasterizationEval3DBwd()
+generate_ProjectionTriangleFwd()
+generate_RasterizationTriangleFwd()
 
 for stale in sorted(DST_DIR.glob("*.cu")):
     if stale.name not in _emitted:
