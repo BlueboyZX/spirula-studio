@@ -3,9 +3,9 @@
 // (camera, triangle). The vertex derivation stays inside the projection so
 // TS-4's bwd_diff reaches mean/quat/scale (docs/notes/triangle-splatting.md).
 // Mirrors projection_fwd.slang's epilogue (clamp, 1e-3 degenerate cull,
-// aabb16); the SCRT row carries base opacity + SH DC colour only. PINHOLE/
-// FISHEYE are lens-exact in ray space; the engine rejects other models
-// (TS-1 gating). kDistortion declared last; params go through the ring.
+// aabb16); the SCRT row carries base opacity + braw colour only (QUAL-5 C4).
+// PINHOLE/FISHEYE are lens-exact in ray space; the engine rejects other
+// models (TS-1 gating). kDistortion declared last; params go through the ring.
 
 #define CudaDeviceExport ForceInline
 #include "int64_compat.slang"
@@ -29,10 +29,10 @@ const int kShValueBits = 0;
 const int kSbLobes = 0;
 
 // Duplicated from projection_fwd.slang (separate module: the triangle entry
-// must not pull in the Gaussian projection machinery). Gated exactly like
-// _Base3DGS::project: fp32 features_sh when kShValueBits == 0, else q8/q16.
+// must not pull in the Gaussian projection machinery). QUAL-5 C4: returns
+// braw = raw SH + 0.5 with NO clamp -- the rasterizer clamps once, after ch.
 [ForceInline]
-float3 eval_splat_color(float3 mean, float3x3 R, float3 t, float3 dc,
+float3 eval_splat_color_braw(float3 mean, float3x3 R, float3 t, float3 dc,
                         float* features_sh, uint sh_stride, uint gid,
                         uint* sh_packed, float2* sh_bounds,
                         uint num_sh_buffer, gindex_t sh_bounds_stride,
@@ -45,14 +45,28 @@ float3 eval_splat_color(float3 mean, float3x3 R, float3 t, float3 dc,
     row.base = sh_addr_base(a, gid);
     row.bounds_stride = a.bounds_stride;
     row.pair_pitch = a.pair_pitch;
-    if (kShValueBits == 8)
-        return color_eval<8>(kShDegree, kSbLobes, int(sb_base), mean, R, t,
-                             dc, row);
-    if (kShValueBits == 16)
-        return color_eval<16>(kShDegree, kSbLobes, int(sb_base), mean, R, t,
-                              dc, row);
-    return color_eval<0>(kShDegree, kSbLobes, int(sb_base), mean, R, t, dc,
-                         row);
+    float3 viewdir = mean_viewmat_to_unnormalized_viewdir(mean, R, t);
+    float3 rgb;
+    if (kShValueBits == 8) {
+        ColorRowReader<8> C; C.row = row;
+        rgb = _shv_forward(kShDegree, viewdir, dc, C);
+        if (kSbLobes > 0)
+            rgb += sb_row_color<8>(kSbLobes, int(sb_base),
+                                   normalize(viewdir), row);
+    } else if (kShValueBits == 16) {
+        ColorRowReader<16> C; C.row = row;
+        rgb = _shv_forward(kShDegree, viewdir, dc, C);
+        if (kSbLobes > 0)
+            rgb += sb_row_color<16>(kSbLobes, int(sb_base),
+                                   normalize(viewdir), row);
+    } else {
+        ColorRowReader<0> C; C.row = row;
+        rgb = _shv_forward(kShDegree, viewdir, dc, C);
+        if (kSbLobes > 0)
+            rgb += sb_row_color<0>(kSbLobes, int(sb_base),
+                                   normalize(viewdir), row);
+    }
+    return rgb + 0.5;
 }
 
 struct ProjectionTriangleFwdParams {
@@ -189,13 +203,16 @@ void run_projection_triangle<let cam: CameraModelType,
     }
     // else: TS-1 gating rejects the camera model engine-side; empty by design.
 
-    // SH -> base rgb (the rasterizer lerps the per-vertex ch offsets onto it).
+    // braw = raw SH + 0.5, unclamped (QUAL-5 C4): the rasterizer adds the
+    // per-vertex ch offsets and clamps once -- max(braw +/- ch, 0) is then
+    // exactly the reference colormap(color + ch) (eval3d.slang:116-119).
     float3 rgb = float3(0.0f);
     if (ok)
-        rgb = eval_splat_color(mean, R, t, dc, p.features_sh, p.sh_stride,
-                               gid, p.sh_packed, p.sh_bounds,
-                               p.num_sh_buffer, i64mem_get(p.sh_bounds_stride),
-                               p.sb_base);
+        rgb = eval_splat_color_braw(mean, R, t, dc, p.features_sh, p.sh_stride,
+                                    gid, p.sh_packed, p.sh_bounds,
+                                    p.num_sh_buffer,
+                                    i64mem_get(p.sh_bounds_stride),
+                                    p.sb_base);
 
     // store (mirrors projection_fwd.slang: clamp, degenerate cull, encode)
     if (ok) {

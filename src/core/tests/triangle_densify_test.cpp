@@ -1,12 +1,14 @@
 // Host-only unit test for TriangleDensify.h (TS-5b triangle densify math):
 // quaternion/rotmat conversion, vertex derivation round-trip, midpoint
-// subdivision and weighted sampling. No GPU / backend calls. Auto-globbed
-// into the host-side core test group; also builds standalone:
+// subdivision, weighted sampling and the host-side unclamped screen radius.
+// No GPU / backend calls. Auto-globbed into the host-side core test group;
+// also builds standalone:
 //   g++ -std=c++17 -O2 triangle_densify_test.cpp -o /tmp/tdt && /tmp/tdt
 //
 // Exit code 0 = all checks pass, 1 = a check failed.
 
 #include "engine/TriangleDensify.h"
+#include "shaders/aabb16.h"
 
 #include <cmath>
 #include <cstdio>
@@ -208,12 +210,126 @@ static void test_degenerate() {
           "duplicate-vertex child rejected");
 }
 
+// QUAL-5 C1: screen-radius + clip-log math and the aabb16 host decode.
+static void test_screen_clip() {
+    using triangle_densify::tri_screen_clip_log;
+    using triangle_densify::tri_screen_radius;
+    // Reference formula: half the largest normalized extent.
+    CHECK(std::fabs(tri_screen_radius(100.0f, 60.0f, 500.0f, 500.0f, 1920.0f,
+                                      1080.0f) - 0.1f) < 1e-6f,
+          "radius: 100px over 500fx -> 0.1");
+    // min(focal, image) divisor: fx past the width clamps to the width.
+    CHECK(std::fabs(tri_screen_radius(960.0f, 0.0f, 2000.0f, 2000.0f, 1920.0f,
+                                      1080.0f) - 0.25f) < 1e-6f,
+          "radius: divisor clamps focal to image extent");
+    // Oversize log: the ratio clips to [1, hardness].
+    CHECK(std::fabs(tri_screen_clip_log(0.6f, 0.3f, 1.1f) - std::log(1.1f)) < 1e-6f,
+          "clip log: hardness caps the ratio");
+    CHECK(std::fabs(tri_screen_clip_log(0.45f, 0.3f, 2.0f) - std::log(1.5f)) < 1e-6f,
+          "clip log: raw ratio under hardness passes through");
+    CHECK(tri_screen_clip_log(0.3f, 0.3f, 1.1f) == 0.0f &&
+              tri_screen_clip_log(0.1f, 0.3f, 1.1f) == 0.0f &&
+              tri_screen_clip_log(9.0f, 0.0f, 1.1f) == 0.0f,
+          "clip log: at-limit, within-limit and knob-off all zero");
+    // aabb16 host round-trip: quantize 100x60 px at 1920x1080, decode.
+    const float sx = SS_AABB16_SCALE(1920.0f), sy = SS_AABB16_SCALE(1080.0f);
+    const uint32_t x0 = (uint32_t)(100.0f * sx), x1 = (uint32_t)(200.0f * sx);
+    const uint32_t y0 = (uint32_t)(300.0f * sy), y1 = (uint32_t)(360.0f * sy);
+    const uint32_t ax = SS_AABB16_PACK(x0, x1), ay = SS_AABB16_PACK(y0, y1);
+    const float ix = SS_AABB16_INV(1920.0f), iy = SS_AABB16_INV(1080.0f);
+    const float dx = ((float)SS_AABB16_HI(ax) - (float)SS_AABB16_LO(ax)) * ix;
+    const float dy = ((float)SS_AABB16_HI(ay) - (float)SS_AABB16_LO(ay)) * iy;
+    CHECK(std::fabs(dx - 100.0f) < 1.0f && std::fabs(dy - 60.0f) < 1.0f,
+          "aabb16: host decode round-trips pixel extents");
+    CHECK(std::fabs(tri_screen_radius(dx, dy, 500.0f, 500.0f, 1920.0f,
+                                      1080.0f) - 0.1f) < 0.002f,
+          "aabb16: decoded extents feed the radius formula");
+    CHECK(triangle_densify::tri_mb_prune(0.004f, 0.005f) &&
+              !triangle_densify::tri_mb_prune(0.006f, 0.005f) &&
+              !triangle_densify::tri_mb_prune(std::nanf(""), 0.005f),
+          "mb prune: below marks, NaN never marks");
+}
+
+// ---------------------------------------------------------------------------
+// QUAL-7 P2: the host mirror of the shader's pre-clamp screen radius --
+// exact values, the off-screen reach the clamped decode hides, and the
+// cull/gate rejections (near plane, fully off-screen, degenerate span).
+// ---------------------------------------------------------------------------
+static void test_screen_radius_unclamped() {
+    using triangle_densify::tri_screen_radius_unclamped;
+    std::fprintf(stderr, "[unclamped-radius]\n");
+    // Identity world->camera, fx=fy=1000, cx=640, cy=360 at 1280x720:
+    // at z=2, u = 500x + 640 and v = 500y + 360.
+    const float vm_id[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    const float mean[3] = { 0.0f, 0.0f, 2.0f };
+    const float verts[3][3] = { { 0.002f, 0.0f, 2.0f },
+                                { -0.002f, 0.001f, 2.0f },
+                                { -0.002f, -0.001f, 2.0f } };
+    float r = 0.0f;
+    // hardness.y = 1 zeroes the shader's offset term: u spans [639, 641],
+    // v [359.5, 360.5] -> 0.5 * max(2/1000, 1/720) = 0.001.
+    CHECK(tri_screen_radius_unclamped(mean, verts, vm_id, 1000.0f, 1000.0f,
+                                      640.0f, 360.0f, 1.0f, 1280.0f, 720.0f,
+                                      &r) && std::fabs(r - 0.001f) < 1e-6f,
+          "identity camera: exact unclamped radius");
+    // hardness.y = 0 expands every side by dmax ~= 0.3904 px (det 2 over the
+    // edge-length sum): dx 2.7808, dy 1.7808 -> radius ~= 0.0013904.
+    CHECK(tri_screen_radius_unclamped(mean, verts, vm_id, 1000.0f, 1000.0f,
+                                      640.0f, 360.0f, 0.0f, 1280.0f, 720.0f,
+                                      &r) && std::fabs(r - 0.00139039f) < 2e-6f,
+          "hardness 0 widens the box by dmax");
+    // The P2 regression case: one vertex off the left edge. The clamped
+    // decode sees 2 px of u; the unclamped extent is 3 px -> 0.0015.
+    const float mean_off[3] = { -1.278f, 0.0f, 2.0f };
+    const float verts_off[3][3] = { { -1.282f, 0.0f, 2.0f },
+                                    { -1.276f, 0.001f, 2.0f },
+                                    { -1.276f, -0.001f, 2.0f } };
+    CHECK(tri_screen_radius_unclamped(mean_off, verts_off, vm_id, 1000.0f,
+                                      1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                      720.0f, &r) &&
+              std::fabs(r - 0.0015f) < 1e-6f,
+          "off-screen reach counts unclamped (3 px, not the clamped 2)");
+    // A 90 deg z-rotation consumes the vm rows: pC = (-y, x, z) maps the
+    // same triangle to u span 1, v span 2 -> 0.5 * (2/720).
+    const float vm_rot[16] = { 0, -1, 0, 0,  1, 0, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
+    CHECK(tri_screen_radius_unclamped(mean, verts, vm_rot, 1000.0f, 1000.0f,
+                                      640.0f, 360.0f, 1.0f, 1280.0f, 720.0f,
+                                      &r) && std::fabs(r - 0.00138889f) < 2e-6f,
+          "rotated viewmat: rows consumed in order");
+    // Culls: a vertex behind the near plane, a triangle fully off-screen,
+    // and a clamped span at or below the 1e-3 px degenerate floor.
+    const float verts_behind[3][3] = { { 0.002f, 0.0f, 2.0f },
+                                       { -0.002f, 0.001f, 2.0f },
+                                       { -0.002f, -0.001f, -1.0f } };
+    CHECK(!tri_screen_radius_unclamped(mean, verts_behind, vm_id, 1000.0f,
+                                       1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                       720.0f, &r),
+          "vertex behind the near plane rejects");
+    const float mean_out[3] = { -1.399f, 0.0f, 2.0f };
+    const float verts_out[3][3] = { { -1.4f, 0.0f, 2.0f },
+                                    { -1.398f, 0.001f, 2.0f },
+                                    { -1.398f, -0.001f, 2.0f } };
+    CHECK(!tri_screen_radius_unclamped(mean_out, verts_out, vm_id, 1000.0f,
+                                       1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                       720.0f, &r),
+          "fully off-screen rejects");
+    const float verts_tiny[3][3] = { { 0.0f, 0.0f, 2.0f },
+                                     { 1e-6f, 0.0f, 2.0f },
+                                     { 0.0f, 1e-6f, 2.0f } };
+    CHECK(!tri_screen_radius_unclamped(mean, verts_tiny, vm_id, 1000.0f,
+                                       1000.0f, 640.0f, 360.0f, 1.0f, 1280.0f,
+                                       720.0f, &r),
+          "sub-1e-3px clamped span rejects");
+}
+
 int main() {
     test_quat_rotmat();
     test_verts_row_roundtrip();
     test_split4();
     test_sampling();
     test_degenerate();
+    test_screen_clip();
+    test_screen_radius_unclamped();
     if (g_fail == 0) {
         std::fprintf(stderr, "triangle_densify_test: all checks passed\n");
         return 0;

@@ -3,7 +3,7 @@
 // the Python-era primitive_opaque_triangle_eval3d.slang (origin/dev-mid2026).
 // Deltas from the Python era, all plumbing: projected vertices/vertex
 // colours re-derived per fragment from the world row (SCRT carries base
-// opacity + colour only); the plane normal flipped per pixel toward the ray
+// opacity + braw colour only); the plane normal flipped per pixel toward the ray
 // (native eval3d convention) instead of Python's camera-space centroid flip.
 // Always renders a normal (RGB_DN), so no kNormal gate; kDistortion last.
 
@@ -55,8 +55,8 @@ float _rf_splat_score(RasterScoreIO* io, uint wi) {
 }
 
 // Triangle fragment: the world vertices (re-derived at load), the hardness
-// pair and the three vertex colours (base colour +/- the ch offsets, the
-// Python colormap applied at load so the per-pixel loop stays cheap).
+// pair and the three vertex colours (braw colour +/- the ch offsets, clamped
+// once per pixel -- the reference colormap ordering, QUAL-5 C4).
 struct FragTri {
     float3 verts[3];
     float2 hardness;
@@ -92,6 +92,7 @@ struct RasterFwdTriangleParams {
     float* dist_normal;
     float* out_median;
     RasterScoreIO* score_io;  // kOutputScore only
+    uint* out_max_blending;   // QUAL-5 C2: [N] peak-vis bits, or null
     uint32_t I;
     uint32_t N;
     uint32_t n_isects;
@@ -221,9 +222,9 @@ void rasterize_fwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
                                     p.hardness[wi * p.h_stride + 1]);
                 map_opaque_triangle(mean, q, sc, f.verts[0], f.verts[1],
                                     f.verts[2]);
-                // The three vertex colours: the ch offsets ride on the
-                // colormapped base (native color_eval applies the +0.5
-                // colormap; Python applied it to the raw SH color).
+                // The three vertex colours (QUAL-5 C4): SCRT carries braw =
+                // raw SH + 0.5 unclamped; ch rides on it and the single clamp
+                // below IS the reference colormap(color + ch) (eval3d:116-119).
                 float3 base = scrt_rgb(r);
                 float3 ch0 = float3(p.ch_coeffs[wi * p.c_stride + 0],
                                     p.ch_coeffs[wi * p.c_stride + 1],
@@ -291,6 +292,12 @@ void rasterize_fwd_triangle(uint3 wg: SV_GroupID, uint tid: SV_GroupThreadID,
 
             if (next_T > 1e-4f) {
                 float vis = alpha * T;
+                if (!is_null(p.out_max_blending)) {
+                    // QUAL-5 C2: the reference's atomicMax target; vis >= 0
+                    // so uint bit order == float order.
+                    uint wi_mb = uint(p.flatten_ids[uint(batch_start) + t]) % p.N;
+                    InterlockedMax(p.out_max_blending[wi_mb], asuint(vis));
+                }
                 float acc_depth = color_depth;
                 if (kDistType != 0)
                     acc_depth = log(max(color_depth, DEPTH_DIST_EPS));

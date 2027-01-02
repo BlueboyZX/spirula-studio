@@ -6,6 +6,7 @@
 #include "engine/EngineState.h"
 #include "engine/TriangleDensify.h"
 #include "core/Env.h"
+#include "shaders/aabb16.h"
 
 #include <algorithm>
 #include <cmath>
@@ -347,9 +348,12 @@ static void _tri_noise_step(int step, const DensifyConfig& cfg) {
     for (int64_t i = 0; i < n; ++i) {
         const float hx = hard[(size_t)i].x;
         if (!std::isfinite(hx)) continue;
-        // Exact inverse of the feed's affine map (anneal off: floor 0).
-        const float raw = f < 1.0f ? (hx - f) / (1.0f - f) : hx;
-        const float opac = 1.0f / (1.0f + std::exp(-raw));
+        // Probability quantity = the reference's bare sigmoid of the learned
+        // value: under QUAL-3 (col - floor)/(1 - floor) IS sigma(logit);
+        // anneal off keeps the TS-5b sigma(col).
+        const float opac = cfg.triangle_anneal_on
+            ? (f < 1.0f ? (hx - f) / (1.0f - f) : hx)
+            : 1.0f / (1.0f + std::exp(-hx));
         const float gate = 1.0f / (1.0f + std::exp(-k * ((1.0f - opac) - x0)));
         if (gate >= kTriNoiseGateSkip) {
             passers.push_back(i);
@@ -434,6 +438,160 @@ static void _tri_noise_step(int step, const DensifyConfig& cfg) {
                          (size_t)n * sizeof(float3), backend::MemcpyKind::HostToDevice);
 }
 
+// QUAL-5 C1: the reference screen-size clip (opaque.py:125-135). Radii
+// come from this step's packed AABBs (fwd.aabb, [C,N]); oversize rows
+// shrink in log-scale space and boost their logit via the anneal shadow.
+
+// QUAL-7 P2 (TS-C1-CLAMP): the packed box is image-clamped, so off-screen
+// reach hides from it; the reference clips on UNCLAMPED extents
+// (eval3d.slang:95-110). PINHOLE+DistNone re-projects the vertices host-side.
+static void _tri_screen_clip(int step, const DensifyConfig& cfg, int64_t cur,
+                             const std::vector<float3>& means,
+                             const std::vector<float4>& quats,
+                             std::vector<float3>& scales,
+                             std::vector<float2>& hard) {
+    const float limit = cfg.max_screen_size;
+    if (!(limit > 0.0f) || cur <= 0) return;
+    const auto& aabb_t = engine().fwd.aabb;
+    if (aabb_t.data_ptr() == nullptr) return;
+    const uint32_t W = engine().camera.width;
+    const uint32_t H = engine().camera.height;
+    if (W == 0 || H == 0) return;
+    const int64_t total = aabb_t.numel();
+    if (total % cur != 0) return;
+    const int64_t n_cams = total / cur;
+    std::vector<uint2> boxes((size_t)total);
+    backend::memcpy_sync(boxes.data(), aabb_t.data_ptr(),
+                         (size_t)total * sizeof(uint2),
+                         backend::MemcpyKind::DeviceToHost);
+    std::vector<float4> intr((size_t)n_cams);
+    backend::memcpy_sync(intr.data(), engine().camera.intrins.data_ptr(),
+                         (size_t)n_cams * sizeof(float4),
+                         backend::MemcpyKind::DeviceToHost);
+    // QUAL-7 P2 gate: the host mirror is exact for PINHOLE + DistNone only
+    // (the receipt cameras); a stale camera table or a wide batch (the host
+    // loop is O(cur * n_cams)) keeps the clamped decode.
+    static bool s_unclamped_logged = false;
+    const bool unclamped =
+        engine().camera.model == CameraModelType::PINHOLE &&
+        engine().camera.distortion == CameraDistortionType::None &&
+        n_cams == (int64_t)engine().camera.num && n_cams <= 8;
+    if (!unclamped && !s_unclamped_logged) {
+        s_unclamped_logged = true;
+        std::fprintf(stderr,
+                     "[densify] step=%d clip-unclamped: off (model=%d distortion=%s "
+                     "cams=%lld num=%d) -- clamped decode\n",
+                     step, (int)engine().camera.model,
+                     engine().camera.distortion_str.c_str(),
+                     (long long)n_cams, engine().camera.num);
+    }
+    std::vector<float> vms;
+    if (unclamped) {
+        vms.resize((size_t)n_cams * 16);
+        backend::memcpy_sync(vms.data(), engine().camera.viewmats.data_ptr(),
+                             (size_t)n_cams * 16 * sizeof(float),
+                             backend::MemcpyKind::DeviceToHost);
+    }
+    std::vector<int64_t> rows;
+    std::vector<float> boosts;
+    const float ix = (float)W * (1.0f / SS_AABB16_Q);
+    const float iy = (float)H * (1.0f / SS_AABB16_Q);
+    int64_t fired = 0, clamped_would = 0, caught = 0;
+    for (int64_t i = 0; i < cur; ++i) {
+        float radius = 0.0f;
+        float applied = 0.0f;
+        float verts[3][3] = {};
+        const float3 m = means[(size_t)i];
+        if (unclamped) {
+            const float4 q = quats[(size_t)i];
+            const float3 s = scales[(size_t)i];
+            triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+        }
+        for (int64_t c = 0; c < n_cams; ++c) {
+            const uint2 a = boxes[(size_t)(c * cur + i)];
+            const float fx = intr[(size_t)c].x;
+            const float fy = intr[(size_t)c].y;
+            if (!(fx > 0.0f) || !(fy > 0.0f)) continue;
+            const float r = triangle_densify::tri_screen_radius(
+                ((float)SS_AABB16_HI(a.x) - (float)SS_AABB16_LO(a.x)) * ix,
+                ((float)SS_AABB16_HI(a.y) - (float)SS_AABB16_LO(a.y)) * iy,
+                fx, fy, (float)W, (float)H);
+            if (std::isfinite(r)) radius = std::max(radius, r);
+            // Only rows the device wrote a valid box for; a mirror rejection
+            // (float boundary, non-finite arithmetic) keeps this camera's
+            // clamped radius -- the QUAL-5 C1 behavior, per camera.
+            float use = r;
+            if (unclamped && (a.x != 0u || a.y != 0u)) {
+                const float4 it = intr[(size_t)c];
+                float ru = 0.0f;
+                if (triangle_densify::tri_screen_radius_unclamped(
+                        &m.x, verts, &vms[(size_t)c * 16],
+                        it.x, it.y, it.z, it.w, hard[(size_t)i].y,
+                        (float)W, (float)H, &ru))
+                    use = ru;
+            }
+            if (std::isfinite(use)) applied = std::max(applied, use);
+        }
+        if (unclamped) {
+            fired += applied > limit;
+            clamped_would += radius > limit;
+            caught += (applied > limit) && !(radius > limit);
+        }
+        // D=3: the reference adds scales.shape[-1] * log(o) (opaque.py:132).
+        const float lg = triangle_densify::tri_screen_clip_log(
+            applied, limit, cfg.max_screen_size_clip_hardness);
+        if (!(lg > 0.0f)) continue;
+        scales[(size_t)i].x -= lg;
+        scales[(size_t)i].y -= lg;
+        scales[(size_t)i].z -= lg;
+        rows.push_back(i);
+        boosts.push_back(3.0f * lg);
+    }
+    if (unclamped)
+        std::fprintf(stderr,
+                     "[densify] step=%d clip-unclamped: fired=%lld clamped_would=%lld "
+                     "caught=%lld n=%lld cams=%lld limit=%.3f\n",
+                     step, (long long)fired, (long long)clamped_would,
+                     (long long)caught, (long long)cur, (long long)n_cams,
+                     (double)limit);
+    if (rows.empty()) return;
+    engine_anneal_clip_boost(cur, hard.data(), rows.data(), boosts.data(),
+                             (int64_t)rows.size(), cfg.triangle_anneal_floor);
+}
+
+// QUAL-5 C2: rows an epoch boundary marked for the next refine round's dead
+// set. Cleared when consumed and at the warmup reset.
+static std::vector<int64_t> s_mb_pending;
+
+// QUAL-5 C2: zero the accumulator's live rows (epoch reset).
+static void _tri_mb_clear(int64_t cur) {
+    auto& mb = engine().optim.mb_bits;
+    if (mb.data_ptr() == nullptr || cur <= 0) return;
+    std::vector<float> z((size_t)cur, 0.0f);
+    backend::memcpy_sync(mb.data_ptr(), z.data(), (size_t)cur * sizeof(float),
+                         backend::MemcpyKind::HostToDevice);
+}
+
+// QUAL-5 C2: rows whose epoch peak vis stayed under min_opacity join the
+// next refine round's dead set (opaque.py:329-348); accumulator resets.
+static void _tri_mb_mark(const DensifyConfig& cfg, int64_t cur, int step) {
+    auto& mb = engine().optim.mb_bits;
+    if (mb.data_ptr() == nullptr || cur <= 0) return;
+    std::vector<float> vals((size_t)cur);
+    backend::memcpy_sync(vals.data(), mb.data_ptr(),
+                         (size_t)cur * sizeof(float),
+                         backend::MemcpyKind::DeviceToHost);
+    int64_t marked = 0;
+    for (int64_t i = 0; i < cur; ++i)
+        if (triangle_densify::tri_mb_prune(vals[(size_t)i], cfg.min_opacity)) {
+            s_mb_pending.push_back(i);
+            ++marked;
+        }
+    _tri_mb_clear(cur);
+    std::fprintf(stderr, "[densify] step=%d mb-boundary marked=%lld n=%lld\n",
+                 step, (long long)marked, (long long)cur);
+}
+
 // TS-5b triangle densify branch: relocate (subdivision into dead slots) +
 // add (corner children into new tail rows) + per-step MCMC noise, mirroring
 // opaque.py's densify(); growth clamps to the pool cap.
@@ -449,11 +607,31 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
                               step % cfg.refine_every == 0;
     std::vector<int64_t> carry_dst, carry_src;   // attribute + shadow carry pairs
 
+    // QUAL-5 C2: epoch-boundary visibility prune (opaque.py:203-211); the
+    // fwd accumulator IS the epoch running max, boundaries join marked rows
+    // to the next refine round's dead set.
+    if (cfg.n_train_cameras > 0 &&
+        engine().optim.mb_bits.data_ptr() != nullptr) {
+        engine().optim.mb_seen += engine().camera.num;
+        if (step == cfg.triangle_warmup_step) {
+            engine().optim.mb_seen = 0;
+            s_mb_pending.clear();
+            _tri_mb_clear(cur);
+        } else if (step > cfg.triangle_warmup_step &&
+                   engine().optim.mb_seen > cfg.n_train_cameras) {
+            engine().optim.mb_seen = 0;
+            _tri_mb_mark(cfg, cur, step);
+        }
+    }
+
     if (refine_round) {
         std::vector<float3> means, scales;
         std::vector<float4> quats;
         std::vector<float2> hard;
         _tri_read_rows(cur, means, quats, scales, hard);
+        // QUAL-5 C1: clip before the masks -- the reference's _update_state
+        // clips before its densify reads the boosted opacities.
+        _tri_screen_clip(step, cfg, cur, means, quats, scales, hard);
         std::mt19937 rng = _tri_rng(step);
 
         // ---- masks (opaque.py :266-285), affine-map analogues --------------
@@ -480,6 +658,20 @@ static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyCo
             if (hard_epoch && hx < kTriHardPruneOpacity) kill = true;
             if (floater_a >= 0.0f && hx < floater_a) kill = true;
             if (kill) dead.push_back(i); else alive.push_back(i);
+        }
+        // QUAL-5 C2: epoch-boundary marks join the dead set; alive re-derives.
+        if (!s_mb_pending.empty()) {
+            std::sort(s_mb_pending.begin(), s_mb_pending.end());
+            dead.insert(dead.end(), s_mb_pending.begin(), s_mb_pending.end());
+            std::sort(dead.begin(), dead.end());
+            dead.erase(std::unique(dead.begin(), dead.end()), dead.end());
+            s_mb_pending.clear();
+            std::vector<char> is_dead((size_t)cur, 0);
+            for (int64_t d : dead) is_dead[(size_t)d] = 1;
+            alive.clear();
+            alive.reserve((size_t)cur + 16);
+            for (int64_t i = 0; i < cur; ++i)
+                if (!is_dead[(size_t)i]) alive.push_back(i);
         }
         const int64_t n_dead = (int64_t)dead.size();
         const int64_t n_alive = (int64_t)alive.size();

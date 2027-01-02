@@ -62,20 +62,36 @@ void set_data_3dgs(
     int sb_lobes
 );
 
-// TS-5 triangle: allocate + seed hardness [N, 2] and ch_coeffs [N, 2, 3].
-// Call right after set_data_3dgs when primitive == "triangle"; hardness.x is
-// the base opacity the shader reads directly. See EngineSetup.cpp.
-void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness);
+// TS-5 triangle: allocate + seed hardness [N, 2] and ch_coeffs [N, 2, 3];
+// call right after set_data_3dgs when primitive == "triangle". QUAL-3:
+// `sigmoid_param` records the run's parameterization (checkpoint marker).
+void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness,
+                                bool sigmoid_param);
 
-// TS-5c annealing: apply this step's resolved opacity floor and edge
-// hardness to the triangle world row (host-side). See EngineSetup.cpp.
+// TS-5c annealing: apply this step's opacity floor + edge hardness to the
+// triangle world row (host-side). QUAL-3: maps the shadow logit through
+// floor + (1-floor)*sigmoid(logit) (opaque.py:57-59). See EngineSetup.cpp.
 void engine_anneal_feed_step(const AnnealConfig& cfg);
 
-// TS-5b triangle densify: carry the anneal shadow (raw + written) from
-// parent rows to rewritten rows, growing it to `new_n` -- keeps the feed's
-// "raw += device - written" identity across rewrites. See EngineSetup.cpp.
+// TS-5b triangle densify: carry the anneal shadow (raw + written + init flag)
+// from parent rows to rewritten rows, growing it to `new_n` -- keeps the
+// feed's "raw += device - written" identity across rewrites. See EngineSetup.cpp.
 void engine_anneal_shadow_carry(int64_t new_n, const int64_t* dst_rows,
                                 const int64_t* src_rows, int64_t count);
+
+// QUAL-3 checkpoint plumbing: the seed's format marker ("sigmoid_v1" /
+// "linear_v1"), the last feed's floor, and the resume recovery of the shadow
+// logits from a loaded column. See EngineSetup.cpp.
+const char* engine_checkpoint_triangle_opacity_format();
+float engine_anneal_last_floor();
+void engine_anneal_shadow_resume(int64_t n, float floor_at_save);
+
+// QUAL-5 C1 screen-size clip (opaque.py:131-134): add each row's boost to
+// the shadow logit (cap 5.0), re-map the device + host columns under
+// `floor_now`. No-op in linear mode (the column holds no logit there).
+void engine_anneal_clip_boost(int64_t n, float2* host_rows,
+                              const int64_t* rows, const float* boosts,
+                              int64_t count, float floor_now);
 
 // The region the run may grow in (data/RegionProgram.h): program [n, 6, 4],
 // field nodes [m, 8] and seeds [k, 4], a camera field (labels = index) for
@@ -162,7 +178,9 @@ void forward_3dgs(
     bool output_median = false,
     int dist_type = 0,  // DistortionType (0=None,1=D,2=RGB_D,3=DN,4=RGB_DN)
     bool output_normal = false,
-    int sb_lobes = -1   // the first n lobes of each splat; < 0 = all
+    int sb_lobes = -1,  // the first n lobes of each splat; < 0 = all
+    // QUAL-5 C2: triangle visibility accumulator; empty = off.
+    const DeviceVector<float>& mb_bits = {}
 );
 
 // Hand back the per-splat SCREEN buffers the last forward filled (the

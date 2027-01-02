@@ -43,9 +43,9 @@ void triangle_eval(uint3 tid: SV_DispatchThreadID, uniform TriangleTestParams p)
     float3 v_normal = ld3(in, 32);
 
     const float C0 = 0.2820947917738781f;
-    float3 raw = C0 * dc;
-    float3 braw = raw + 0.5f;
-    float3 base = max(braw, 0.0f);
+    // QUAL-5 C4: SCRT holds braw = raw + 0.5 unclamped; the frag's
+    // max(base +/- ch, 0) IS the reference colormap(color + ch).
+    float3 base = C0 * dc + 0.5f;
 
     float3 verts[3];
     map_opaque_triangle(mean, quat, scale, verts[0], verts[1], verts[2]);
@@ -65,9 +65,8 @@ void triangle_eval(uint3 tid: SV_DispatchThreadID, uniform TriangleTestParams p)
     map_opaque_triangle_vjp(mean, quat, scale, v_verts[0], v_verts[1], v_verts[2],
                             v_mean, v_quat, v_scale);
 
-    float3 v_dc = v_base * C0 * float3(braw.x >= 0.0f ? 1.0f : 0.0f,
-                                       braw.y >= 0.0f ? 1.0f : 0.0f,
-                                       braw.z >= 0.0f ? 1.0f : 0.0f);
+    // The projection stage is linear now (braw = raw + 0.5): no clamp mask.
+    float3 v_dc = v_base * C0;
 
     out[0] = alpha;
     st3(out, 1, color);

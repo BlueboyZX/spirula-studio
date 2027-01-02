@@ -82,9 +82,9 @@ void _pb_run_triangle<let cam : CameraModelType, D : ICameraDistortion>(
                                       cid);
     PbSplat s = _pb_load_splat_triangle(p.means, p.features_dc, gid);
 
-    // SCRT row {opac, rgb}: the opac slot is a culling copy of hardness.x
-    // and takes no gradient here (the raster backward writes the world
-    // hardness gradient); only the base colour's chain runs.
+    // SCRT row {opac, rgb}: opac is a culling copy of hardness.x (no gradient
+    // here). QUAL-5 C4: rgb is braw (raw + 0.5, unclamped) -- the projection
+    // stage is linear; the rasterizer's per-vertex clamp carries the +0.5.
     float* v_row = scrt_row(p.vs_screen, idx);
     float3 v_rgb = scrt_rgb(v_row);
 
@@ -100,7 +100,7 @@ void _pb_run_triangle<let cam : CameraModelType, D : ICameraDistortion>(
     row.base = sh_addr_base(a, gid);
     row.bounds_stride = a.bounds_stride;
     row.pair_pitch = a.pair_pitch;
-    pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, g);
+    pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, 0, g);
 
     pb_add3(p.vw_means + 3 * gid, g.v_mean);
     pb_add3(p.vw_dc + 3 * gid, g.v_dc);

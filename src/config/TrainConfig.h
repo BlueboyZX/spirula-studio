@@ -781,6 +781,20 @@ inline void train_resolve_macros(TrainConfig& c,
         }
     }
 
+    // The triangle recipe grows densify to the end of the run and clips
+    // oversize at the reference's hardness (opaque.py:29-30, :40,
+    // trainer.py:431-457). Hand-passed flags still win.
+    if (c.primitive == "triangle") {
+        put("refine_stop_iter", c.refine_stop_iter, c.num_iterations);
+        put("refine_stop_num_iter", c.refine_stop_num_iter, 0);
+        // QUAL-7 P1: the reference's 0.3 is a floater backstop, not a
+        // visual-scale bar -- at the QA orbit camera 0.08 is the ~184 px
+        // band that read as unacceptable (QUAL-6 §4-§5). Global stays 0.3.
+        put("max_screen_size", c.max_screen_size, 0.08f);
+        put("max_screen_size_clip_hardness", c.max_screen_size_clip_hardness,
+            1.1f);
+    }
+
     // Score the splat-placement error in a way that a person walking through
     // half the photos cannot dominate.
     restore("distraction_robustness", "densify_loss_map_power",

@@ -25104,3 +25104,1046 @@ inline __device__ void row_to_color_q16_vjp_atomic(int degree_9, int lobes_8, in
     return;
 }
 
+inline __device__ float3  row_to_color_raw(int degree_10, int lobes_9, int sb_base_9, float3  mean_69, Matrix<float, 3, 3>  R_69, float3  t_69, float3  coeff_dc_74, float3  * coeffs_40)
+{
+    float3  _S13506;
+    ColorRowF32_0 row_9 = ColorRowF32_x24init_0(coeffs_40);
+    float3  _S13507 = mean_69 + mul_0(transpose_0(R_69), t_69);
+    for(;;)
+    {
+        float3  colors_126 = make_float3 (0.282094806432724f) * coeff_dc_74;
+        if(degree_10 <= int(0))
+        {
+            _S13506 = colors_126;
+            break;
+        }
+        float _S13508 = _S13507.x;
+        float _S13509 = _S13507.y;
+        float _S13510 = _S13507.z;
+        float inv_norm_61 = (F32_rsqrt((_S13508 * _S13508 + _S13509 * _S13509 + _S13510 * _S13510)));
+        float x_72 = _S13508 * inv_norm_61;
+        float y_65 = _S13509 * inv_norm_61;
+        float z_66 = _S13510 * inv_norm_61;
+        float3  colors_127 = colors_126 + make_float3 (0.48860251903533936f) * (make_float3 (- y_65) * *(coeffs_40 + int(0)) + make_float3 (z_66) * *(coeffs_40 + int(1)) - make_float3 (x_72) * *(coeffs_40 + int(2)));
+        if(degree_10 <= int(1))
+        {
+            _S13506 = colors_127;
+            break;
+        }
+        float z2_42 = z_66 * z_66;
+        float fTmp0B_55 = -1.09254848957061768f * z_66;
+        float fC1_42 = x_72 * x_72 - y_65 * y_65;
+        float fS1_42 = 2.0f * x_72 * y_65;
+        float pSH6_51 = 0.94617468118667603f * z2_42 - 0.31539157032966614f;
+        float3  colors_128 = colors_127 + (make_float3 (0.54627424478530884f * fS1_42) * *(coeffs_40 + int(3)) + make_float3 (fTmp0B_55 * y_65) * *(coeffs_40 + int(4)) + make_float3 (pSH6_51) * *(coeffs_40 + int(5)) + make_float3 (fTmp0B_55 * x_72) * *(coeffs_40 + int(6)) + make_float3 (0.54627424478530884f * fC1_42) * *(coeffs_40 + int(7)));
+        if(degree_10 <= int(2))
+        {
+            _S13506 = colors_128;
+            break;
+        }
+        float fTmp0C_42 = -2.28522896766662598f * z2_42 + 0.4570457935333252f;
+        float fTmp1B_42 = 1.44530570507049561f * z_66;
+        float fC2_29 = x_72 * fC1_42 - y_65 * fS1_42;
+        float fS2_29 = x_72 * fS1_42 + y_65 * fC1_42;
+        float pSH12_40 = z_66 * (1.86588168144226074f * z2_42 - 1.11952900886535645f);
+        float3  colors_129 = colors_128 + (make_float3 (-0.59004360437393188f * fS2_29) * *(coeffs_40 + int(8)) + make_float3 (fTmp1B_42 * fS1_42) * *(coeffs_40 + int(9)) + make_float3 (fTmp0C_42 * y_65) * *(coeffs_40 + int(10)) + make_float3 (pSH12_40) * *(coeffs_40 + int(11)) + make_float3 (fTmp0C_42 * x_72) * *(coeffs_40 + int(12)) + make_float3 (fTmp1B_42 * fC1_42) * *(coeffs_40 + int(13)) + make_float3 (-0.59004360437393188f * fC2_29) * *(coeffs_40 + int(14)));
+        if(degree_10 <= int(3))
+        {
+            _S13506 = colors_129;
+            break;
+        }
+        float fTmp0D_29 = z_66 * (-4.68332576751708984f * z2_42 + 2.00713968276977539f);
+        float fTmp1C_29 = 3.31161141395568848f * z2_42 - 0.47308734059333801f;
+        float fTmp2B_29 = -1.77013075351715088f * z_66;
+        _S13506 = colors_129 + (make_float3 (0.62583571672439575f * (x_72 * fS2_29 + y_65 * fC2_29)) * *(coeffs_40 + int(15)) + make_float3 (fTmp2B_29 * fS2_29) * *(coeffs_40 + int(16)) + make_float3 (fTmp1C_29 * fS1_42) * *(coeffs_40 + int(17)) + make_float3 (fTmp0D_29 * y_65) * *(coeffs_40 + int(18)) + make_float3 (1.9843134880065918f * z_66 * pSH12_40 - 1.00623059272766113f * pSH6_51) * *(coeffs_40 + int(19)) + make_float3 (fTmp0D_29 * x_72) * *(coeffs_40 + int(20)) + make_float3 (fTmp1C_29 * fC1_42) * *(coeffs_40 + int(21)) + make_float3 (fTmp2B_29 * fC2_29) * *(coeffs_40 + int(22)) + make_float3 (0.62583571672439575f * (x_72 * fC2_29 - y_65 * fS2_29)) * *(coeffs_40 + int(23)));
+        break;
+    }
+    float3  c_7;
+    for(;;)
+    {
+        float3  c_8 = make_float3 (0.0f);
+        if(lobes_9 <= int(0))
+        {
+            c_7 = c_8;
+            break;
+        }
+        float3  _S13511 = normalize_0(_S13507);
+        int l_9 = int(0);
+        c_7 = c_8;
+        for(;;)
+        {
+            if(l_9 < lobes_9)
+            {
+            }
+            else
+            {
+                break;
+            }
+            float3  _S13512;
+            int _S13513 = sb_base_9 + int(2) * l_9;
+            float3  _S13514 = *(row_9.coeffs_35 + _S13513);
+            float3  _S13515 = *(row_9.coeffs_35 + (_S13513 + int(1)));
+            for(;;)
+            {
+                float _S13516 = _S13515.x;
+                float _S13517 = _S13515.y;
+                float st_9 = (F32_sin((_S13516)));
+                float d_9 = dot_0(_S13511, make_float3 (st_9 * (F32_cos((_S13517))), st_9 * (F32_sin((_S13517))), (F32_cos((_S13516)))));
+                if(!(d_9 > 0.0f))
+                {
+                    _S13512 = c_8;
+                    break;
+                }
+                float bx_27 = 6.93147182464599609f * _S13514.x;
+                float bx_28 = 6.93147182464599609f * _S13514.y;
+                float bx_29 = 6.93147182464599609f * _S13514.z;
+                _S13512 = make_float3 ((F32_pow((d_9), (4.0f * (F32_exp((_S13515.z))))))) * make_float3 (((F32_max((bx_27), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_27)))))))))) / 6.93147182464599609f, ((F32_max((bx_28), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_28)))))))))) / 6.93147182464599609f, ((F32_max((bx_29), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_29)))))))))) / 6.93147182464599609f);
+                break;
+            }
+            float3  c_9 = c_7 + _S13512;
+            l_9 = l_9 + int(1);
+            c_7 = c_9;
+        }
+        break;
+    }
+    return _S13506 + c_7;
+}
+
+inline __device__ float3  row_to_color_raw_q8(int degree_11, int lobes_10, int sb_base_10, float3  mean_70, Matrix<float, 3, 3>  R_70, float3  t_70, float3  coeff_dc_75, uchar * packed_40, float2  * bounds_40, longlong base_40, longlong bounds_stride_40, longlong pair_pitch_40)
+{
+    float3  _S13518;
+    ColorRowQ8_0 row_10 = ColorRowQ8_x24init_0(packed_40, bounds_40, base_40, bounds_stride_40, pair_pitch_40);
+    float3  _S13519 = mean_70 + mul_0(transpose_0(R_70), t_70);
+    for(;;)
+    {
+        float3  colors_130 = make_float3 (0.282094806432724f) * coeff_dc_75;
+        if(degree_11 <= int(0))
+        {
+            _S13518 = colors_130;
+            break;
+        }
+        float _S13520 = _S13519.x;
+        float _S13521 = _S13519.y;
+        float _S13522 = _S13519.z;
+        float inv_norm_62 = (F32_rsqrt((_S13520 * _S13520 + _S13521 * _S13521 + _S13522 * _S13522)));
+        float x_73 = _S13520 * inv_norm_62;
+        float y_66 = _S13521 * inv_norm_62;
+        float z_67 = _S13522 * inv_norm_62;
+        float _S13523 = - y_66;
+        int pair_40 = int((I64_min((pair_pitch_40), (1LL))));
+        longlong pitch_40 = pair_pitch_40 + longlong(int(1) - pair_40);
+        longlong _S13524 = base_40 + longlong(int(0) >> pair_40) * pitch_40 + longlong(int(0) & pair_40);
+        longlong _S13525 = base_40 + longlong(int(1) >> pair_40) * pitch_40 + longlong(int(1) & pair_40);
+        longlong _S13526 = base_40 + longlong(int(2) >> pair_40) * pitch_40 + longlong(int(2) & pair_40);
+        longlong _S13527 = _S13524 / bounds_stride_40;
+        float2  mm0_1008 = *(bounds_40 + int(_S13527));
+        longlong _S13528 = _S13525 / bounds_stride_40;
+        float2  mm1_1008 = *(bounds_40 + int(_S13528));
+        longlong _S13529 = _S13526 / bounds_stride_40;
+        float2  * _S13530 = bounds_40 + int(_S13529);
+        float _S13531 = mm0_1008.x;
+        float _S13532 = mm1_1008.x;
+        float _S13533 = (*_S13530).x;
+        float3  _S13534 = make_float3 (_S13523) * make_float3 (_S13531 + (mm0_1008.y - _S13531) * (float(*(packed_40 + _S13524)) * 0.00392156885936856f), _S13532 + (mm1_1008.y - _S13532) * (float(*(packed_40 + _S13525)) * 0.00392156885936856f), _S13533 + ((*_S13530).y - _S13533) * (float(*(packed_40 + _S13526)) * 0.00392156885936856f));
+        longlong _S13535 = base_40 + longlong(int(3) >> pair_40) * pitch_40 + longlong(int(3) & pair_40);
+        longlong _S13536 = base_40 + longlong(int(4) >> pair_40) * pitch_40 + longlong(int(4) & pair_40);
+        longlong _S13537 = base_40 + longlong(int(5) >> pair_40) * pitch_40 + longlong(int(5) & pair_40);
+        longlong _S13538 = _S13535 / bounds_stride_40;
+        float2  mm0_1009 = *(bounds_40 + int(_S13538));
+        longlong _S13539 = _S13536 / bounds_stride_40;
+        float2  mm1_1009 = *(bounds_40 + int(_S13539));
+        longlong _S13540 = _S13537 / bounds_stride_40;
+        float2  * _S13541 = bounds_40 + int(_S13540);
+        float _S13542 = mm0_1009.x;
+        float _S13543 = mm1_1009.x;
+        float _S13544 = (*_S13541).x;
+        float3  _S13545 = _S13534 + make_float3 (z_67) * make_float3 (_S13542 + (mm0_1009.y - _S13542) * (float(*(packed_40 + _S13535)) * 0.00392156885936856f), _S13543 + (mm1_1009.y - _S13543) * (float(*(packed_40 + _S13536)) * 0.00392156885936856f), _S13544 + ((*_S13541).y - _S13544) * (float(*(packed_40 + _S13537)) * 0.00392156885936856f));
+        longlong _S13546 = base_40 + longlong(int(6) >> pair_40) * pitch_40 + longlong(int(6) & pair_40);
+        longlong _S13547 = base_40 + longlong(int(7) >> pair_40) * pitch_40 + longlong(int(7) & pair_40);
+        longlong _S13548 = base_40 + longlong(int(8) >> pair_40) * pitch_40 + longlong(int(8) & pair_40);
+        longlong _S13549 = _S13546 / bounds_stride_40;
+        float2  mm0_1010 = *(bounds_40 + int(_S13549));
+        longlong _S13550 = _S13547 / bounds_stride_40;
+        float2  mm1_1010 = *(bounds_40 + int(_S13550));
+        longlong _S13551 = _S13548 / bounds_stride_40;
+        float2  * _S13552 = bounds_40 + int(_S13551);
+        float _S13553 = mm0_1010.x;
+        float _S13554 = mm1_1010.x;
+        float _S13555 = (*_S13552).x;
+        float3  colors_131 = colors_130 + make_float3 (0.48860251903533936f) * (_S13545 - make_float3 (x_73) * make_float3 (_S13553 + (mm0_1010.y - _S13553) * (float(*(packed_40 + _S13546)) * 0.00392156885936856f), _S13554 + (mm1_1010.y - _S13554) * (float(*(packed_40 + _S13547)) * 0.00392156885936856f), _S13555 + ((*_S13552).y - _S13555) * (float(*(packed_40 + _S13548)) * 0.00392156885936856f)));
+        if(degree_11 <= int(1))
+        {
+            _S13518 = colors_131;
+            break;
+        }
+        float z2_43 = z_67 * z_67;
+        float fTmp0B_56 = -1.09254848957061768f * z_67;
+        float fC1_43 = x_73 * x_73 - y_66 * y_66;
+        float fS1_43 = 2.0f * x_73 * y_66;
+        float pSH6_52 = 0.94617468118667603f * z2_43 - 0.31539157032966614f;
+        float pSH7_45 = fTmp0B_56 * x_73;
+        float pSH5_45 = fTmp0B_56 * y_66;
+        float pSH8_45 = 0.54627424478530884f * fC1_43;
+        float pSH4_45 = 0.54627424478530884f * fS1_43;
+        longlong _S13556 = base_40 + longlong(int(9) >> pair_40) * pitch_40 + longlong(int(9) & pair_40);
+        longlong _S13557 = base_40 + longlong(int(10) >> pair_40) * pitch_40 + longlong(int(10) & pair_40);
+        longlong _S13558 = base_40 + longlong(int(11) >> pair_40) * pitch_40 + longlong(int(11) & pair_40);
+        longlong _S13559 = _S13556 / bounds_stride_40;
+        float2  mm0_1011 = *(bounds_40 + int(_S13559));
+        longlong _S13560 = _S13557 / bounds_stride_40;
+        float2  mm1_1011 = *(bounds_40 + int(_S13560));
+        longlong _S13561 = _S13558 / bounds_stride_40;
+        float2  * _S13562 = bounds_40 + int(_S13561);
+        float _S13563 = mm0_1011.x;
+        float _S13564 = mm1_1011.x;
+        float _S13565 = (*_S13562).x;
+        float3  _S13566 = make_float3 (pSH4_45) * make_float3 (_S13563 + (mm0_1011.y - _S13563) * (float(*(packed_40 + _S13556)) * 0.00392156885936856f), _S13564 + (mm1_1011.y - _S13564) * (float(*(packed_40 + _S13557)) * 0.00392156885936856f), _S13565 + ((*_S13562).y - _S13565) * (float(*(packed_40 + _S13558)) * 0.00392156885936856f));
+        longlong _S13567 = base_40 + longlong(int(12) >> pair_40) * pitch_40 + longlong(int(12) & pair_40);
+        longlong _S13568 = base_40 + longlong(int(13) >> pair_40) * pitch_40 + longlong(int(13) & pair_40);
+        longlong _S13569 = base_40 + longlong(int(14) >> pair_40) * pitch_40 + longlong(int(14) & pair_40);
+        longlong _S13570 = _S13567 / bounds_stride_40;
+        float2  mm0_1012 = *(bounds_40 + int(_S13570));
+        longlong _S13571 = _S13568 / bounds_stride_40;
+        float2  mm1_1012 = *(bounds_40 + int(_S13571));
+        longlong _S13572 = _S13569 / bounds_stride_40;
+        float2  * _S13573 = bounds_40 + int(_S13572);
+        float _S13574 = mm0_1012.x;
+        float _S13575 = mm1_1012.x;
+        float _S13576 = (*_S13573).x;
+        float3  _S13577 = _S13566 + make_float3 (pSH5_45) * make_float3 (_S13574 + (mm0_1012.y - _S13574) * (float(*(packed_40 + _S13567)) * 0.00392156885936856f), _S13575 + (mm1_1012.y - _S13575) * (float(*(packed_40 + _S13568)) * 0.00392156885936856f), _S13576 + ((*_S13573).y - _S13576) * (float(*(packed_40 + _S13569)) * 0.00392156885936856f));
+        longlong _S13578 = base_40 + longlong(int(15) >> pair_40) * pitch_40 + longlong(int(15) & pair_40);
+        longlong _S13579 = base_40 + longlong(int(16) >> pair_40) * pitch_40 + longlong(int(16) & pair_40);
+        longlong _S13580 = base_40 + longlong(int(17) >> pair_40) * pitch_40 + longlong(int(17) & pair_40);
+        longlong _S13581 = _S13578 / bounds_stride_40;
+        float2  mm0_1013 = *(bounds_40 + int(_S13581));
+        longlong _S13582 = _S13579 / bounds_stride_40;
+        float2  mm1_1013 = *(bounds_40 + int(_S13582));
+        longlong _S13583 = _S13580 / bounds_stride_40;
+        float2  * _S13584 = bounds_40 + int(_S13583);
+        float _S13585 = mm0_1013.x;
+        float _S13586 = mm1_1013.x;
+        float _S13587 = (*_S13584).x;
+        float3  _S13588 = _S13577 + make_float3 (pSH6_52) * make_float3 (_S13585 + (mm0_1013.y - _S13585) * (float(*(packed_40 + _S13578)) * 0.00392156885936856f), _S13586 + (mm1_1013.y - _S13586) * (float(*(packed_40 + _S13579)) * 0.00392156885936856f), _S13587 + ((*_S13584).y - _S13587) * (float(*(packed_40 + _S13580)) * 0.00392156885936856f));
+        longlong _S13589 = base_40 + longlong(int(18) >> pair_40) * pitch_40 + longlong(int(18) & pair_40);
+        longlong _S13590 = base_40 + longlong(int(19) >> pair_40) * pitch_40 + longlong(int(19) & pair_40);
+        longlong _S13591 = base_40 + longlong(int(20) >> pair_40) * pitch_40 + longlong(int(20) & pair_40);
+        longlong _S13592 = _S13589 / bounds_stride_40;
+        float2  mm0_1014 = *(bounds_40 + int(_S13592));
+        longlong _S13593 = _S13590 / bounds_stride_40;
+        float2  mm1_1014 = *(bounds_40 + int(_S13593));
+        longlong _S13594 = _S13591 / bounds_stride_40;
+        float2  * _S13595 = bounds_40 + int(_S13594);
+        float _S13596 = mm0_1014.x;
+        float _S13597 = mm1_1014.x;
+        float _S13598 = (*_S13595).x;
+        float3  _S13599 = _S13588 + make_float3 (pSH7_45) * make_float3 (_S13596 + (mm0_1014.y - _S13596) * (float(*(packed_40 + _S13589)) * 0.00392156885936856f), _S13597 + (mm1_1014.y - _S13597) * (float(*(packed_40 + _S13590)) * 0.00392156885936856f), _S13598 + ((*_S13595).y - _S13598) * (float(*(packed_40 + _S13591)) * 0.00392156885936856f));
+        longlong _S13600 = base_40 + longlong(int(21) >> pair_40) * pitch_40 + longlong(int(21) & pair_40);
+        longlong _S13601 = base_40 + longlong(int(22) >> pair_40) * pitch_40 + longlong(int(22) & pair_40);
+        longlong _S13602 = base_40 + longlong(int(23) >> pair_40) * pitch_40 + longlong(int(23) & pair_40);
+        longlong _S13603 = _S13600 / bounds_stride_40;
+        float2  mm0_1015 = *(bounds_40 + int(_S13603));
+        longlong _S13604 = _S13601 / bounds_stride_40;
+        float2  mm1_1015 = *(bounds_40 + int(_S13604));
+        longlong _S13605 = _S13602 / bounds_stride_40;
+        float2  * _S13606 = bounds_40 + int(_S13605);
+        float _S13607 = mm0_1015.x;
+        float _S13608 = mm1_1015.x;
+        float _S13609 = (*_S13606).x;
+        float3  colors_132 = colors_131 + (_S13599 + make_float3 (pSH8_45) * make_float3 (_S13607 + (mm0_1015.y - _S13607) * (float(*(packed_40 + _S13600)) * 0.00392156885936856f), _S13608 + (mm1_1015.y - _S13608) * (float(*(packed_40 + _S13601)) * 0.00392156885936856f), _S13609 + ((*_S13606).y - _S13609) * (float(*(packed_40 + _S13602)) * 0.00392156885936856f)));
+        if(degree_11 <= int(2))
+        {
+            _S13518 = colors_132;
+            break;
+        }
+        float fTmp0C_43 = -2.28522896766662598f * z2_43 + 0.4570457935333252f;
+        float fTmp1B_43 = 1.44530570507049561f * z_67;
+        float fC2_30 = x_73 * fC1_43 - y_66 * fS1_43;
+        float fS2_30 = x_73 * fS1_43 + y_66 * fC1_43;
+        float pSH12_41 = z_67 * (1.86588168144226074f * z2_43 - 1.11952900886535645f);
+        float pSH13_34 = fTmp0C_43 * x_73;
+        float pSH11_34 = fTmp0C_43 * y_66;
+        float pSH14_34 = fTmp1B_43 * fC1_43;
+        float pSH10_34 = fTmp1B_43 * fS1_43;
+        float pSH15_34 = -0.59004360437393188f * fC2_30;
+        float pSH9_34 = -0.59004360437393188f * fS2_30;
+        longlong _S13610 = base_40 + longlong(int(24) >> pair_40) * pitch_40 + longlong(int(24) & pair_40);
+        longlong _S13611 = base_40 + longlong(int(25) >> pair_40) * pitch_40 + longlong(int(25) & pair_40);
+        longlong _S13612 = base_40 + longlong(int(26) >> pair_40) * pitch_40 + longlong(int(26) & pair_40);
+        longlong _S13613 = _S13610 / bounds_stride_40;
+        float2  mm0_1016 = *(bounds_40 + int(_S13613));
+        longlong _S13614 = _S13611 / bounds_stride_40;
+        float2  mm1_1016 = *(bounds_40 + int(_S13614));
+        longlong _S13615 = _S13612 / bounds_stride_40;
+        float2  * _S13616 = bounds_40 + int(_S13615);
+        float _S13617 = mm0_1016.x;
+        float _S13618 = mm1_1016.x;
+        float _S13619 = (*_S13616).x;
+        float3  _S13620 = make_float3 (pSH9_34) * make_float3 (_S13617 + (mm0_1016.y - _S13617) * (float(*(packed_40 + _S13610)) * 0.00392156885936856f), _S13618 + (mm1_1016.y - _S13618) * (float(*(packed_40 + _S13611)) * 0.00392156885936856f), _S13619 + ((*_S13616).y - _S13619) * (float(*(packed_40 + _S13612)) * 0.00392156885936856f));
+        longlong _S13621 = base_40 + longlong(int(27) >> pair_40) * pitch_40 + longlong(int(27) & pair_40);
+        longlong _S13622 = base_40 + longlong(int(28) >> pair_40) * pitch_40 + longlong(int(28) & pair_40);
+        longlong _S13623 = base_40 + longlong(int(29) >> pair_40) * pitch_40 + longlong(int(29) & pair_40);
+        longlong _S13624 = _S13621 / bounds_stride_40;
+        float2  mm0_1017 = *(bounds_40 + int(_S13624));
+        longlong _S13625 = _S13622 / bounds_stride_40;
+        float2  mm1_1017 = *(bounds_40 + int(_S13625));
+        longlong _S13626 = _S13623 / bounds_stride_40;
+        float2  * _S13627 = bounds_40 + int(_S13626);
+        float _S13628 = mm0_1017.x;
+        float _S13629 = mm1_1017.x;
+        float _S13630 = (*_S13627).x;
+        float3  _S13631 = _S13620 + make_float3 (pSH10_34) * make_float3 (_S13628 + (mm0_1017.y - _S13628) * (float(*(packed_40 + _S13621)) * 0.00392156885936856f), _S13629 + (mm1_1017.y - _S13629) * (float(*(packed_40 + _S13622)) * 0.00392156885936856f), _S13630 + ((*_S13627).y - _S13630) * (float(*(packed_40 + _S13623)) * 0.00392156885936856f));
+        longlong _S13632 = base_40 + longlong(int(30) >> pair_40) * pitch_40 + longlong(int(30) & pair_40);
+        longlong _S13633 = base_40 + longlong(int(31) >> pair_40) * pitch_40 + longlong(int(31) & pair_40);
+        longlong _S13634 = base_40 + longlong(int(32) >> pair_40) * pitch_40 + longlong(int(32) & pair_40);
+        longlong _S13635 = _S13632 / bounds_stride_40;
+        float2  mm0_1018 = *(bounds_40 + int(_S13635));
+        longlong _S13636 = _S13633 / bounds_stride_40;
+        float2  mm1_1018 = *(bounds_40 + int(_S13636));
+        longlong _S13637 = _S13634 / bounds_stride_40;
+        float2  * _S13638 = bounds_40 + int(_S13637);
+        float _S13639 = mm0_1018.x;
+        float _S13640 = mm1_1018.x;
+        float _S13641 = (*_S13638).x;
+        float3  _S13642 = _S13631 + make_float3 (pSH11_34) * make_float3 (_S13639 + (mm0_1018.y - _S13639) * (float(*(packed_40 + _S13632)) * 0.00392156885936856f), _S13640 + (mm1_1018.y - _S13640) * (float(*(packed_40 + _S13633)) * 0.00392156885936856f), _S13641 + ((*_S13638).y - _S13641) * (float(*(packed_40 + _S13634)) * 0.00392156885936856f));
+        longlong _S13643 = base_40 + longlong(int(33) >> pair_40) * pitch_40 + longlong(int(33) & pair_40);
+        longlong _S13644 = base_40 + longlong(int(34) >> pair_40) * pitch_40 + longlong(int(34) & pair_40);
+        longlong _S13645 = base_40 + longlong(int(35) >> pair_40) * pitch_40 + longlong(int(35) & pair_40);
+        longlong _S13646 = _S13643 / bounds_stride_40;
+        float2  mm0_1019 = *(bounds_40 + int(_S13646));
+        longlong _S13647 = _S13644 / bounds_stride_40;
+        float2  mm1_1019 = *(bounds_40 + int(_S13647));
+        longlong _S13648 = _S13645 / bounds_stride_40;
+        float2  * _S13649 = bounds_40 + int(_S13648);
+        float _S13650 = mm0_1019.x;
+        float _S13651 = mm1_1019.x;
+        float _S13652 = (*_S13649).x;
+        float3  _S13653 = _S13642 + make_float3 (pSH12_41) * make_float3 (_S13650 + (mm0_1019.y - _S13650) * (float(*(packed_40 + _S13643)) * 0.00392156885936856f), _S13651 + (mm1_1019.y - _S13651) * (float(*(packed_40 + _S13644)) * 0.00392156885936856f), _S13652 + ((*_S13649).y - _S13652) * (float(*(packed_40 + _S13645)) * 0.00392156885936856f));
+        longlong _S13654 = base_40 + longlong(int(36) >> pair_40) * pitch_40 + longlong(int(36) & pair_40);
+        longlong _S13655 = base_40 + longlong(int(37) >> pair_40) * pitch_40 + longlong(int(37) & pair_40);
+        longlong _S13656 = base_40 + longlong(int(38) >> pair_40) * pitch_40 + longlong(int(38) & pair_40);
+        longlong _S13657 = _S13654 / bounds_stride_40;
+        float2  mm0_1020 = *(bounds_40 + int(_S13657));
+        longlong _S13658 = _S13655 / bounds_stride_40;
+        float2  mm1_1020 = *(bounds_40 + int(_S13658));
+        longlong _S13659 = _S13656 / bounds_stride_40;
+        float2  * _S13660 = bounds_40 + int(_S13659);
+        float _S13661 = mm0_1020.x;
+        float _S13662 = mm1_1020.x;
+        float _S13663 = (*_S13660).x;
+        float3  _S13664 = _S13653 + make_float3 (pSH13_34) * make_float3 (_S13661 + (mm0_1020.y - _S13661) * (float(*(packed_40 + _S13654)) * 0.00392156885936856f), _S13662 + (mm1_1020.y - _S13662) * (float(*(packed_40 + _S13655)) * 0.00392156885936856f), _S13663 + ((*_S13660).y - _S13663) * (float(*(packed_40 + _S13656)) * 0.00392156885936856f));
+        longlong _S13665 = base_40 + longlong(int(39) >> pair_40) * pitch_40 + longlong(int(39) & pair_40);
+        longlong _S13666 = base_40 + longlong(int(40) >> pair_40) * pitch_40 + longlong(int(40) & pair_40);
+        longlong _S13667 = base_40 + longlong(int(41) >> pair_40) * pitch_40 + longlong(int(41) & pair_40);
+        longlong _S13668 = _S13665 / bounds_stride_40;
+        float2  mm0_1021 = *(bounds_40 + int(_S13668));
+        longlong _S13669 = _S13666 / bounds_stride_40;
+        float2  mm1_1021 = *(bounds_40 + int(_S13669));
+        longlong _S13670 = _S13667 / bounds_stride_40;
+        float2  * _S13671 = bounds_40 + int(_S13670);
+        float _S13672 = mm0_1021.x;
+        float _S13673 = mm1_1021.x;
+        float _S13674 = (*_S13671).x;
+        float3  _S13675 = _S13664 + make_float3 (pSH14_34) * make_float3 (_S13672 + (mm0_1021.y - _S13672) * (float(*(packed_40 + _S13665)) * 0.00392156885936856f), _S13673 + (mm1_1021.y - _S13673) * (float(*(packed_40 + _S13666)) * 0.00392156885936856f), _S13674 + ((*_S13671).y - _S13674) * (float(*(packed_40 + _S13667)) * 0.00392156885936856f));
+        longlong _S13676 = base_40 + longlong(int(42) >> pair_40) * pitch_40 + longlong(int(42) & pair_40);
+        longlong _S13677 = base_40 + longlong(int(43) >> pair_40) * pitch_40 + longlong(int(43) & pair_40);
+        longlong _S13678 = base_40 + longlong(int(44) >> pair_40) * pitch_40 + longlong(int(44) & pair_40);
+        longlong _S13679 = _S13676 / bounds_stride_40;
+        float2  mm0_1022 = *(bounds_40 + int(_S13679));
+        longlong _S13680 = _S13677 / bounds_stride_40;
+        float2  mm1_1022 = *(bounds_40 + int(_S13680));
+        longlong _S13681 = _S13678 / bounds_stride_40;
+        float2  * _S13682 = bounds_40 + int(_S13681);
+        float _S13683 = mm0_1022.x;
+        float _S13684 = mm1_1022.x;
+        float _S13685 = (*_S13682).x;
+        float3  colors_133 = colors_132 + (_S13675 + make_float3 (pSH15_34) * make_float3 (_S13683 + (mm0_1022.y - _S13683) * (float(*(packed_40 + _S13676)) * 0.00392156885936856f), _S13684 + (mm1_1022.y - _S13684) * (float(*(packed_40 + _S13677)) * 0.00392156885936856f), _S13685 + ((*_S13682).y - _S13685) * (float(*(packed_40 + _S13678)) * 0.00392156885936856f)));
+        if(degree_11 <= int(3))
+        {
+            _S13518 = colors_133;
+            break;
+        }
+        float fTmp0D_30 = z_67 * (-4.68332576751708984f * z2_43 + 2.00713968276977539f);
+        float fTmp1C_30 = 3.31161141395568848f * z2_43 - 0.47308734059333801f;
+        float fTmp2B_30 = -1.77013075351715088f * z_67;
+        float pSH20_29 = 1.9843134880065918f * z_67 * pSH12_41 - 1.00623059272766113f * pSH6_52;
+        float pSH21_23 = fTmp0D_30 * x_73;
+        float pSH19_23 = fTmp0D_30 * y_66;
+        float pSH22_23 = fTmp1C_30 * fC1_43;
+        float pSH18_23 = fTmp1C_30 * fS1_43;
+        float pSH23_23 = fTmp2B_30 * fC2_30;
+        float pSH17_23 = fTmp2B_30 * fS2_30;
+        float pSH24_23 = 0.62583571672439575f * (x_73 * fC2_30 - y_66 * fS2_30);
+        float pSH16_23 = 0.62583571672439575f * (x_73 * fS2_30 + y_66 * fC2_30);
+        longlong _S13686 = base_40 + longlong(int(45) >> pair_40) * pitch_40 + longlong(int(45) & pair_40);
+        longlong _S13687 = base_40 + longlong(int(46) >> pair_40) * pitch_40 + longlong(int(46) & pair_40);
+        longlong _S13688 = base_40 + longlong(int(47) >> pair_40) * pitch_40 + longlong(int(47) & pair_40);
+        longlong _S13689 = _S13686 / bounds_stride_40;
+        float2  mm0_1023 = *(bounds_40 + int(_S13689));
+        longlong _S13690 = _S13687 / bounds_stride_40;
+        float2  mm1_1023 = *(bounds_40 + int(_S13690));
+        longlong _S13691 = _S13688 / bounds_stride_40;
+        float2  * _S13692 = bounds_40 + int(_S13691);
+        float _S13693 = mm0_1023.x;
+        float _S13694 = mm1_1023.x;
+        float _S13695 = (*_S13692).x;
+        float3  _S13696 = make_float3 (pSH16_23) * make_float3 (_S13693 + (mm0_1023.y - _S13693) * (float(*(packed_40 + _S13686)) * 0.00392156885936856f), _S13694 + (mm1_1023.y - _S13694) * (float(*(packed_40 + _S13687)) * 0.00392156885936856f), _S13695 + ((*_S13692).y - _S13695) * (float(*(packed_40 + _S13688)) * 0.00392156885936856f));
+        longlong _S13697 = base_40 + longlong(int(48) >> pair_40) * pitch_40 + longlong(int(48) & pair_40);
+        longlong _S13698 = base_40 + longlong(int(49) >> pair_40) * pitch_40 + longlong(int(49) & pair_40);
+        longlong _S13699 = base_40 + longlong(int(50) >> pair_40) * pitch_40 + longlong(int(50) & pair_40);
+        longlong _S13700 = _S13697 / bounds_stride_40;
+        float2  mm0_1024 = *(bounds_40 + int(_S13700));
+        longlong _S13701 = _S13698 / bounds_stride_40;
+        float2  mm1_1024 = *(bounds_40 + int(_S13701));
+        longlong _S13702 = _S13699 / bounds_stride_40;
+        float2  * _S13703 = bounds_40 + int(_S13702);
+        float _S13704 = mm0_1024.x;
+        float _S13705 = mm1_1024.x;
+        float _S13706 = (*_S13703).x;
+        float3  _S13707 = _S13696 + make_float3 (pSH17_23) * make_float3 (_S13704 + (mm0_1024.y - _S13704) * (float(*(packed_40 + _S13697)) * 0.00392156885936856f), _S13705 + (mm1_1024.y - _S13705) * (float(*(packed_40 + _S13698)) * 0.00392156885936856f), _S13706 + ((*_S13703).y - _S13706) * (float(*(packed_40 + _S13699)) * 0.00392156885936856f));
+        longlong _S13708 = base_40 + longlong(int(51) >> pair_40) * pitch_40 + longlong(int(51) & pair_40);
+        longlong _S13709 = base_40 + longlong(int(52) >> pair_40) * pitch_40 + longlong(int(52) & pair_40);
+        longlong _S13710 = base_40 + longlong(int(53) >> pair_40) * pitch_40 + longlong(int(53) & pair_40);
+        longlong _S13711 = _S13708 / bounds_stride_40;
+        float2  mm0_1025 = *(bounds_40 + int(_S13711));
+        longlong _S13712 = _S13709 / bounds_stride_40;
+        float2  mm1_1025 = *(bounds_40 + int(_S13712));
+        longlong _S13713 = _S13710 / bounds_stride_40;
+        float2  * _S13714 = bounds_40 + int(_S13713);
+        float _S13715 = mm0_1025.x;
+        float _S13716 = mm1_1025.x;
+        float _S13717 = (*_S13714).x;
+        float3  _S13718 = _S13707 + make_float3 (pSH18_23) * make_float3 (_S13715 + (mm0_1025.y - _S13715) * (float(*(packed_40 + _S13708)) * 0.00392156885936856f), _S13716 + (mm1_1025.y - _S13716) * (float(*(packed_40 + _S13709)) * 0.00392156885936856f), _S13717 + ((*_S13714).y - _S13717) * (float(*(packed_40 + _S13710)) * 0.00392156885936856f));
+        longlong _S13719 = base_40 + longlong(int(54) >> pair_40) * pitch_40 + longlong(int(54) & pair_40);
+        longlong _S13720 = base_40 + longlong(int(55) >> pair_40) * pitch_40 + longlong(int(55) & pair_40);
+        longlong _S13721 = base_40 + longlong(int(56) >> pair_40) * pitch_40 + longlong(int(56) & pair_40);
+        longlong _S13722 = _S13719 / bounds_stride_40;
+        float2  mm0_1026 = *(bounds_40 + int(_S13722));
+        longlong _S13723 = _S13720 / bounds_stride_40;
+        float2  mm1_1026 = *(bounds_40 + int(_S13723));
+        longlong _S13724 = _S13721 / bounds_stride_40;
+        float2  * _S13725 = bounds_40 + int(_S13724);
+        float _S13726 = mm0_1026.x;
+        float _S13727 = mm1_1026.x;
+        float _S13728 = (*_S13725).x;
+        float3  _S13729 = _S13718 + make_float3 (pSH19_23) * make_float3 (_S13726 + (mm0_1026.y - _S13726) * (float(*(packed_40 + _S13719)) * 0.00392156885936856f), _S13727 + (mm1_1026.y - _S13727) * (float(*(packed_40 + _S13720)) * 0.00392156885936856f), _S13728 + ((*_S13725).y - _S13728) * (float(*(packed_40 + _S13721)) * 0.00392156885936856f));
+        longlong _S13730 = base_40 + longlong(int(57) >> pair_40) * pitch_40 + longlong(int(57) & pair_40);
+        longlong _S13731 = base_40 + longlong(int(58) >> pair_40) * pitch_40 + longlong(int(58) & pair_40);
+        longlong _S13732 = base_40 + longlong(int(59) >> pair_40) * pitch_40 + longlong(int(59) & pair_40);
+        longlong _S13733 = _S13730 / bounds_stride_40;
+        float2  mm0_1027 = *(bounds_40 + int(_S13733));
+        longlong _S13734 = _S13731 / bounds_stride_40;
+        float2  mm1_1027 = *(bounds_40 + int(_S13734));
+        longlong _S13735 = _S13732 / bounds_stride_40;
+        float2  * _S13736 = bounds_40 + int(_S13735);
+        float _S13737 = mm0_1027.x;
+        float _S13738 = mm1_1027.x;
+        float _S13739 = (*_S13736).x;
+        float3  _S13740 = _S13729 + make_float3 (pSH20_29) * make_float3 (_S13737 + (mm0_1027.y - _S13737) * (float(*(packed_40 + _S13730)) * 0.00392156885936856f), _S13738 + (mm1_1027.y - _S13738) * (float(*(packed_40 + _S13731)) * 0.00392156885936856f), _S13739 + ((*_S13736).y - _S13739) * (float(*(packed_40 + _S13732)) * 0.00392156885936856f));
+        longlong _S13741 = base_40 + longlong(int(60) >> pair_40) * pitch_40 + longlong(int(60) & pair_40);
+        longlong _S13742 = base_40 + longlong(int(61) >> pair_40) * pitch_40 + longlong(int(61) & pair_40);
+        longlong _S13743 = base_40 + longlong(int(62) >> pair_40) * pitch_40 + longlong(int(62) & pair_40);
+        longlong _S13744 = _S13741 / bounds_stride_40;
+        float2  mm0_1028 = *(bounds_40 + int(_S13744));
+        longlong _S13745 = _S13742 / bounds_stride_40;
+        float2  mm1_1028 = *(bounds_40 + int(_S13745));
+        longlong _S13746 = _S13743 / bounds_stride_40;
+        float2  * _S13747 = bounds_40 + int(_S13746);
+        float _S13748 = mm0_1028.x;
+        float _S13749 = mm1_1028.x;
+        float _S13750 = (*_S13747).x;
+        float3  _S13751 = _S13740 + make_float3 (pSH21_23) * make_float3 (_S13748 + (mm0_1028.y - _S13748) * (float(*(packed_40 + _S13741)) * 0.00392156885936856f), _S13749 + (mm1_1028.y - _S13749) * (float(*(packed_40 + _S13742)) * 0.00392156885936856f), _S13750 + ((*_S13747).y - _S13750) * (float(*(packed_40 + _S13743)) * 0.00392156885936856f));
+        longlong _S13752 = base_40 + longlong(int(63) >> pair_40) * pitch_40 + longlong(int(63) & pair_40);
+        longlong _S13753 = base_40 + longlong(int(64) >> pair_40) * pitch_40 + longlong(int(64) & pair_40);
+        longlong _S13754 = base_40 + longlong(int(65) >> pair_40) * pitch_40 + longlong(int(65) & pair_40);
+        longlong _S13755 = _S13752 / bounds_stride_40;
+        float2  mm0_1029 = *(bounds_40 + int(_S13755));
+        longlong _S13756 = _S13753 / bounds_stride_40;
+        float2  mm1_1029 = *(bounds_40 + int(_S13756));
+        longlong _S13757 = _S13754 / bounds_stride_40;
+        float2  * _S13758 = bounds_40 + int(_S13757);
+        float _S13759 = mm0_1029.x;
+        float _S13760 = mm1_1029.x;
+        float _S13761 = (*_S13758).x;
+        float3  _S13762 = _S13751 + make_float3 (pSH22_23) * make_float3 (_S13759 + (mm0_1029.y - _S13759) * (float(*(packed_40 + _S13752)) * 0.00392156885936856f), _S13760 + (mm1_1029.y - _S13760) * (float(*(packed_40 + _S13753)) * 0.00392156885936856f), _S13761 + ((*_S13758).y - _S13761) * (float(*(packed_40 + _S13754)) * 0.00392156885936856f));
+        longlong _S13763 = base_40 + longlong(int(66) >> pair_40) * pitch_40 + longlong(int(66) & pair_40);
+        longlong _S13764 = base_40 + longlong(int(67) >> pair_40) * pitch_40 + longlong(int(67) & pair_40);
+        longlong _S13765 = base_40 + longlong(int(68) >> pair_40) * pitch_40 + longlong(int(68) & pair_40);
+        longlong _S13766 = _S13763 / bounds_stride_40;
+        float2  mm0_1030 = *(bounds_40 + int(_S13766));
+        longlong _S13767 = _S13764 / bounds_stride_40;
+        float2  mm1_1030 = *(bounds_40 + int(_S13767));
+        longlong _S13768 = _S13765 / bounds_stride_40;
+        float2  * _S13769 = bounds_40 + int(_S13768);
+        float _S13770 = mm0_1030.x;
+        float _S13771 = mm1_1030.x;
+        float _S13772 = (*_S13769).x;
+        float3  _S13773 = _S13762 + make_float3 (pSH23_23) * make_float3 (_S13770 + (mm0_1030.y - _S13770) * (float(*(packed_40 + _S13763)) * 0.00392156885936856f), _S13771 + (mm1_1030.y - _S13771) * (float(*(packed_40 + _S13764)) * 0.00392156885936856f), _S13772 + ((*_S13769).y - _S13772) * (float(*(packed_40 + _S13765)) * 0.00392156885936856f));
+        longlong _S13774 = base_40 + longlong(int(69) >> pair_40) * pitch_40 + longlong(int(69) & pair_40);
+        longlong _S13775 = base_40 + longlong(int(70) >> pair_40) * pitch_40 + longlong(int(70) & pair_40);
+        longlong _S13776 = base_40 + longlong(int(71) >> pair_40) * pitch_40 + longlong(int(71) & pair_40);
+        longlong _S13777 = _S13774 / bounds_stride_40;
+        float2  mm0_1031 = *(bounds_40 + int(_S13777));
+        longlong _S13778 = _S13775 / bounds_stride_40;
+        float2  mm1_1031 = *(bounds_40 + int(_S13778));
+        longlong _S13779 = _S13776 / bounds_stride_40;
+        float2  * _S13780 = bounds_40 + int(_S13779);
+        float _S13781 = mm0_1031.x;
+        float _S13782 = mm1_1031.x;
+        float _S13783 = (*_S13780).x;
+        _S13518 = colors_133 + (_S13773 + make_float3 (pSH24_23) * make_float3 (_S13781 + (mm0_1031.y - _S13781) * (float(*(packed_40 + _S13774)) * 0.00392156885936856f), _S13782 + (mm1_1031.y - _S13782) * (float(*(packed_40 + _S13775)) * 0.00392156885936856f), _S13783 + ((*_S13780).y - _S13783) * (float(*(packed_40 + _S13776)) * 0.00392156885936856f)));
+        break;
+    }
+    float3  c_10;
+    for(;;)
+    {
+        float3  c_11 = make_float3 (0.0f);
+        if(lobes_10 <= int(0))
+        {
+            c_10 = c_11;
+            break;
+        }
+        float3  _S13784 = normalize_0(_S13519);
+        int l_10 = int(0);
+        c_10 = c_11;
+        for(;;)
+        {
+            if(l_10 < lobes_10)
+            {
+            }
+            else
+            {
+                break;
+            }
+            float3  _S13785;
+            int _S13786 = sb_base_10 + int(2) * l_10;
+            int _S13787 = int(3) * _S13786;
+            int pair_41 = int((I64_min((row_10.pair_pitch_30), (1LL))));
+            longlong pitch_41 = row_10.pair_pitch_30 + longlong(int(1) - pair_41);
+            longlong _S13788 = row_10.base_30 + longlong(_S13787 >> pair_41) * pitch_41 + longlong(_S13787 & pair_41);
+            int _S13789 = _S13787 + int(1);
+            longlong _S13790 = row_10.base_30 + longlong(_S13789 >> pair_41) * pitch_41 + longlong(_S13789 & pair_41);
+            int _S13791 = _S13787 + int(2);
+            longlong _S13792 = row_10.base_30 + longlong(_S13791 >> pair_41) * pitch_41 + longlong(_S13791 & pair_41);
+            longlong _S13793 = _S13788 / row_10.bounds_stride_30;
+            float2  mm0_1032 = *(row_10.bounds_30 + int(_S13793));
+            longlong _S13794 = _S13790 / row_10.bounds_stride_30;
+            float2  mm1_1032 = *(row_10.bounds_30 + int(_S13794));
+            longlong _S13795 = _S13792 / row_10.bounds_stride_30;
+            float2  * _S13796 = row_10.bounds_30 + int(_S13795);
+            float _S13797 = mm0_1032.x;
+            float _S13798 = _S13797 + (mm0_1032.y - _S13797) * (float(*(row_10.packed_30 + _S13788)) * 0.00392156885936856f);
+            float _S13799 = mm1_1032.x;
+            float _S13800 = _S13799 + (mm1_1032.y - _S13799) * (float(*(row_10.packed_30 + _S13790)) * 0.00392156885936856f);
+            float _S13801 = (*_S13796).x;
+            float _S13802 = _S13801 + ((*_S13796).y - _S13801) * (float(*(row_10.packed_30 + _S13792)) * 0.00392156885936856f);
+            int _S13803 = int(3) * (_S13786 + int(1));
+            longlong _S13804 = row_10.base_30 + longlong(_S13803 >> pair_41) * pitch_41 + longlong(_S13803 & pair_41);
+            int _S13805 = _S13803 + int(1);
+            longlong _S13806 = row_10.base_30 + longlong(_S13805 >> pair_41) * pitch_41 + longlong(_S13805 & pair_41);
+            int _S13807 = _S13803 + int(2);
+            longlong _S13808 = row_10.base_30 + longlong(_S13807 >> pair_41) * pitch_41 + longlong(_S13807 & pair_41);
+            longlong _S13809 = _S13804 / row_10.bounds_stride_30;
+            float2  mm0_1033 = *(row_10.bounds_30 + int(_S13809));
+            longlong _S13810 = _S13806 / row_10.bounds_stride_30;
+            float2  mm1_1033 = *(row_10.bounds_30 + int(_S13810));
+            longlong _S13811 = _S13808 / row_10.bounds_stride_30;
+            float2  * _S13812 = row_10.bounds_30 + int(_S13811);
+            float _S13813 = mm0_1033.x;
+            float _S13814 = _S13813 + (mm0_1033.y - _S13813) * (float(*(row_10.packed_30 + _S13804)) * 0.00392156885936856f);
+            float _S13815 = mm1_1033.x;
+            float _S13816 = _S13815 + (mm1_1033.y - _S13815) * (float(*(row_10.packed_30 + _S13806)) * 0.00392156885936856f);
+            float _S13817 = (*_S13812).x;
+            float _S13818 = _S13817 + ((*_S13812).y - _S13817) * (float(*(row_10.packed_30 + _S13808)) * 0.00392156885936856f);
+            for(;;)
+            {
+                float st_10 = (F32_sin((_S13814)));
+                float d_10 = dot_0(_S13784, make_float3 (st_10 * (F32_cos((_S13816))), st_10 * (F32_sin((_S13816))), (F32_cos((_S13814)))));
+                if(!(d_10 > 0.0f))
+                {
+                    _S13785 = c_11;
+                    break;
+                }
+                float bx_30 = 6.93147182464599609f * _S13798;
+                float bx_31 = 6.93147182464599609f * _S13800;
+                float bx_32 = 6.93147182464599609f * _S13802;
+                _S13785 = make_float3 ((F32_pow((d_10), (4.0f * (F32_exp((_S13818))))))) * make_float3 (((F32_max((bx_30), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_30)))))))))) / 6.93147182464599609f, ((F32_max((bx_31), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_31)))))))))) / 6.93147182464599609f, ((F32_max((bx_32), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_32)))))))))) / 6.93147182464599609f);
+                break;
+            }
+            float3  c_12 = c_10 + _S13785;
+            l_10 = l_10 + int(1);
+            c_10 = c_12;
+        }
+        break;
+    }
+    return _S13518 + c_10;
+}
+
+inline __device__ float3  row_to_color_raw_q16(int degree_12, int lobes_11, int sb_base_11, float3  mean_71, Matrix<float, 3, 3>  R_71, float3  t_71, float3  coeff_dc_76, ushort * packed_41, float2  * bounds_41, longlong base_41, longlong bounds_stride_41, longlong pair_pitch_41)
+{
+    float3  _S13819;
+    ColorRowQ16_0 row_11 = ColorRowQ16_x24init_0(packed_41, bounds_41, base_41, bounds_stride_41, pair_pitch_41);
+    float3  _S13820 = mean_71 + mul_0(transpose_0(R_71), t_71);
+    for(;;)
+    {
+        float3  colors_134 = make_float3 (0.282094806432724f) * coeff_dc_76;
+        if(degree_12 <= int(0))
+        {
+            _S13819 = colors_134;
+            break;
+        }
+        float _S13821 = _S13820.x;
+        float _S13822 = _S13820.y;
+        float _S13823 = _S13820.z;
+        float inv_norm_63 = (F32_rsqrt((_S13821 * _S13821 + _S13822 * _S13822 + _S13823 * _S13823)));
+        float x_74 = _S13821 * inv_norm_63;
+        float y_67 = _S13822 * inv_norm_63;
+        float z_68 = _S13823 * inv_norm_63;
+        float _S13824 = - y_67;
+        int pair_42 = int((I64_min((pair_pitch_41), (1LL))));
+        longlong pitch_42 = pair_pitch_41 + longlong(int(1) - pair_42);
+        longlong _S13825 = base_41 + longlong(int(0) >> pair_42) * pitch_42 + longlong(int(0) & pair_42);
+        longlong _S13826 = base_41 + longlong(int(1) >> pair_42) * pitch_42 + longlong(int(1) & pair_42);
+        longlong _S13827 = base_41 + longlong(int(2) >> pair_42) * pitch_42 + longlong(int(2) & pair_42);
+        longlong _S13828 = _S13825 / bounds_stride_41;
+        float2  mm0_1034 = *(bounds_41 + int(_S13828));
+        longlong _S13829 = _S13826 / bounds_stride_41;
+        float2  mm1_1034 = *(bounds_41 + int(_S13829));
+        longlong _S13830 = _S13827 / bounds_stride_41;
+        float2  * _S13831 = bounds_41 + int(_S13830);
+        float _S13832 = mm0_1034.x;
+        float _S13833 = mm1_1034.x;
+        float _S13834 = (*_S13831).x;
+        float3  _S13835 = make_float3 (_S13824) * make_float3 (_S13832 + (mm0_1034.y - _S13832) * (float(*(packed_41 + _S13825)) * 0.00001525902189314f), _S13833 + (mm1_1034.y - _S13833) * (float(*(packed_41 + _S13826)) * 0.00001525902189314f), _S13834 + ((*_S13831).y - _S13834) * (float(*(packed_41 + _S13827)) * 0.00001525902189314f));
+        longlong _S13836 = base_41 + longlong(int(3) >> pair_42) * pitch_42 + longlong(int(3) & pair_42);
+        longlong _S13837 = base_41 + longlong(int(4) >> pair_42) * pitch_42 + longlong(int(4) & pair_42);
+        longlong _S13838 = base_41 + longlong(int(5) >> pair_42) * pitch_42 + longlong(int(5) & pair_42);
+        longlong _S13839 = _S13836 / bounds_stride_41;
+        float2  mm0_1035 = *(bounds_41 + int(_S13839));
+        longlong _S13840 = _S13837 / bounds_stride_41;
+        float2  mm1_1035 = *(bounds_41 + int(_S13840));
+        longlong _S13841 = _S13838 / bounds_stride_41;
+        float2  * _S13842 = bounds_41 + int(_S13841);
+        float _S13843 = mm0_1035.x;
+        float _S13844 = mm1_1035.x;
+        float _S13845 = (*_S13842).x;
+        float3  _S13846 = _S13835 + make_float3 (z_68) * make_float3 (_S13843 + (mm0_1035.y - _S13843) * (float(*(packed_41 + _S13836)) * 0.00001525902189314f), _S13844 + (mm1_1035.y - _S13844) * (float(*(packed_41 + _S13837)) * 0.00001525902189314f), _S13845 + ((*_S13842).y - _S13845) * (float(*(packed_41 + _S13838)) * 0.00001525902189314f));
+        longlong _S13847 = base_41 + longlong(int(6) >> pair_42) * pitch_42 + longlong(int(6) & pair_42);
+        longlong _S13848 = base_41 + longlong(int(7) >> pair_42) * pitch_42 + longlong(int(7) & pair_42);
+        longlong _S13849 = base_41 + longlong(int(8) >> pair_42) * pitch_42 + longlong(int(8) & pair_42);
+        longlong _S13850 = _S13847 / bounds_stride_41;
+        float2  mm0_1036 = *(bounds_41 + int(_S13850));
+        longlong _S13851 = _S13848 / bounds_stride_41;
+        float2  mm1_1036 = *(bounds_41 + int(_S13851));
+        longlong _S13852 = _S13849 / bounds_stride_41;
+        float2  * _S13853 = bounds_41 + int(_S13852);
+        float _S13854 = mm0_1036.x;
+        float _S13855 = mm1_1036.x;
+        float _S13856 = (*_S13853).x;
+        float3  colors_135 = colors_134 + make_float3 (0.48860251903533936f) * (_S13846 - make_float3 (x_74) * make_float3 (_S13854 + (mm0_1036.y - _S13854) * (float(*(packed_41 + _S13847)) * 0.00001525902189314f), _S13855 + (mm1_1036.y - _S13855) * (float(*(packed_41 + _S13848)) * 0.00001525902189314f), _S13856 + ((*_S13853).y - _S13856) * (float(*(packed_41 + _S13849)) * 0.00001525902189314f)));
+        if(degree_12 <= int(1))
+        {
+            _S13819 = colors_135;
+            break;
+        }
+        float z2_44 = z_68 * z_68;
+        float fTmp0B_57 = -1.09254848957061768f * z_68;
+        float fC1_44 = x_74 * x_74 - y_67 * y_67;
+        float fS1_44 = 2.0f * x_74 * y_67;
+        float pSH6_53 = 0.94617468118667603f * z2_44 - 0.31539157032966614f;
+        float pSH7_46 = fTmp0B_57 * x_74;
+        float pSH5_46 = fTmp0B_57 * y_67;
+        float pSH8_46 = 0.54627424478530884f * fC1_44;
+        float pSH4_46 = 0.54627424478530884f * fS1_44;
+        longlong _S13857 = base_41 + longlong(int(9) >> pair_42) * pitch_42 + longlong(int(9) & pair_42);
+        longlong _S13858 = base_41 + longlong(int(10) >> pair_42) * pitch_42 + longlong(int(10) & pair_42);
+        longlong _S13859 = base_41 + longlong(int(11) >> pair_42) * pitch_42 + longlong(int(11) & pair_42);
+        longlong _S13860 = _S13857 / bounds_stride_41;
+        float2  mm0_1037 = *(bounds_41 + int(_S13860));
+        longlong _S13861 = _S13858 / bounds_stride_41;
+        float2  mm1_1037 = *(bounds_41 + int(_S13861));
+        longlong _S13862 = _S13859 / bounds_stride_41;
+        float2  * _S13863 = bounds_41 + int(_S13862);
+        float _S13864 = mm0_1037.x;
+        float _S13865 = mm1_1037.x;
+        float _S13866 = (*_S13863).x;
+        float3  _S13867 = make_float3 (pSH4_46) * make_float3 (_S13864 + (mm0_1037.y - _S13864) * (float(*(packed_41 + _S13857)) * 0.00001525902189314f), _S13865 + (mm1_1037.y - _S13865) * (float(*(packed_41 + _S13858)) * 0.00001525902189314f), _S13866 + ((*_S13863).y - _S13866) * (float(*(packed_41 + _S13859)) * 0.00001525902189314f));
+        longlong _S13868 = base_41 + longlong(int(12) >> pair_42) * pitch_42 + longlong(int(12) & pair_42);
+        longlong _S13869 = base_41 + longlong(int(13) >> pair_42) * pitch_42 + longlong(int(13) & pair_42);
+        longlong _S13870 = base_41 + longlong(int(14) >> pair_42) * pitch_42 + longlong(int(14) & pair_42);
+        longlong _S13871 = _S13868 / bounds_stride_41;
+        float2  mm0_1038 = *(bounds_41 + int(_S13871));
+        longlong _S13872 = _S13869 / bounds_stride_41;
+        float2  mm1_1038 = *(bounds_41 + int(_S13872));
+        longlong _S13873 = _S13870 / bounds_stride_41;
+        float2  * _S13874 = bounds_41 + int(_S13873);
+        float _S13875 = mm0_1038.x;
+        float _S13876 = mm1_1038.x;
+        float _S13877 = (*_S13874).x;
+        float3  _S13878 = _S13867 + make_float3 (pSH5_46) * make_float3 (_S13875 + (mm0_1038.y - _S13875) * (float(*(packed_41 + _S13868)) * 0.00001525902189314f), _S13876 + (mm1_1038.y - _S13876) * (float(*(packed_41 + _S13869)) * 0.00001525902189314f), _S13877 + ((*_S13874).y - _S13877) * (float(*(packed_41 + _S13870)) * 0.00001525902189314f));
+        longlong _S13879 = base_41 + longlong(int(15) >> pair_42) * pitch_42 + longlong(int(15) & pair_42);
+        longlong _S13880 = base_41 + longlong(int(16) >> pair_42) * pitch_42 + longlong(int(16) & pair_42);
+        longlong _S13881 = base_41 + longlong(int(17) >> pair_42) * pitch_42 + longlong(int(17) & pair_42);
+        longlong _S13882 = _S13879 / bounds_stride_41;
+        float2  mm0_1039 = *(bounds_41 + int(_S13882));
+        longlong _S13883 = _S13880 / bounds_stride_41;
+        float2  mm1_1039 = *(bounds_41 + int(_S13883));
+        longlong _S13884 = _S13881 / bounds_stride_41;
+        float2  * _S13885 = bounds_41 + int(_S13884);
+        float _S13886 = mm0_1039.x;
+        float _S13887 = mm1_1039.x;
+        float _S13888 = (*_S13885).x;
+        float3  _S13889 = _S13878 + make_float3 (pSH6_53) * make_float3 (_S13886 + (mm0_1039.y - _S13886) * (float(*(packed_41 + _S13879)) * 0.00001525902189314f), _S13887 + (mm1_1039.y - _S13887) * (float(*(packed_41 + _S13880)) * 0.00001525902189314f), _S13888 + ((*_S13885).y - _S13888) * (float(*(packed_41 + _S13881)) * 0.00001525902189314f));
+        longlong _S13890 = base_41 + longlong(int(18) >> pair_42) * pitch_42 + longlong(int(18) & pair_42);
+        longlong _S13891 = base_41 + longlong(int(19) >> pair_42) * pitch_42 + longlong(int(19) & pair_42);
+        longlong _S13892 = base_41 + longlong(int(20) >> pair_42) * pitch_42 + longlong(int(20) & pair_42);
+        longlong _S13893 = _S13890 / bounds_stride_41;
+        float2  mm0_1040 = *(bounds_41 + int(_S13893));
+        longlong _S13894 = _S13891 / bounds_stride_41;
+        float2  mm1_1040 = *(bounds_41 + int(_S13894));
+        longlong _S13895 = _S13892 / bounds_stride_41;
+        float2  * _S13896 = bounds_41 + int(_S13895);
+        float _S13897 = mm0_1040.x;
+        float _S13898 = mm1_1040.x;
+        float _S13899 = (*_S13896).x;
+        float3  _S13900 = _S13889 + make_float3 (pSH7_46) * make_float3 (_S13897 + (mm0_1040.y - _S13897) * (float(*(packed_41 + _S13890)) * 0.00001525902189314f), _S13898 + (mm1_1040.y - _S13898) * (float(*(packed_41 + _S13891)) * 0.00001525902189314f), _S13899 + ((*_S13896).y - _S13899) * (float(*(packed_41 + _S13892)) * 0.00001525902189314f));
+        longlong _S13901 = base_41 + longlong(int(21) >> pair_42) * pitch_42 + longlong(int(21) & pair_42);
+        longlong _S13902 = base_41 + longlong(int(22) >> pair_42) * pitch_42 + longlong(int(22) & pair_42);
+        longlong _S13903 = base_41 + longlong(int(23) >> pair_42) * pitch_42 + longlong(int(23) & pair_42);
+        longlong _S13904 = _S13901 / bounds_stride_41;
+        float2  mm0_1041 = *(bounds_41 + int(_S13904));
+        longlong _S13905 = _S13902 / bounds_stride_41;
+        float2  mm1_1041 = *(bounds_41 + int(_S13905));
+        longlong _S13906 = _S13903 / bounds_stride_41;
+        float2  * _S13907 = bounds_41 + int(_S13906);
+        float _S13908 = mm0_1041.x;
+        float _S13909 = mm1_1041.x;
+        float _S13910 = (*_S13907).x;
+        float3  colors_136 = colors_135 + (_S13900 + make_float3 (pSH8_46) * make_float3 (_S13908 + (mm0_1041.y - _S13908) * (float(*(packed_41 + _S13901)) * 0.00001525902189314f), _S13909 + (mm1_1041.y - _S13909) * (float(*(packed_41 + _S13902)) * 0.00001525902189314f), _S13910 + ((*_S13907).y - _S13910) * (float(*(packed_41 + _S13903)) * 0.00001525902189314f)));
+        if(degree_12 <= int(2))
+        {
+            _S13819 = colors_136;
+            break;
+        }
+        float fTmp0C_44 = -2.28522896766662598f * z2_44 + 0.4570457935333252f;
+        float fTmp1B_44 = 1.44530570507049561f * z_68;
+        float fC2_31 = x_74 * fC1_44 - y_67 * fS1_44;
+        float fS2_31 = x_74 * fS1_44 + y_67 * fC1_44;
+        float pSH12_42 = z_68 * (1.86588168144226074f * z2_44 - 1.11952900886535645f);
+        float pSH13_35 = fTmp0C_44 * x_74;
+        float pSH11_35 = fTmp0C_44 * y_67;
+        float pSH14_35 = fTmp1B_44 * fC1_44;
+        float pSH10_35 = fTmp1B_44 * fS1_44;
+        float pSH15_35 = -0.59004360437393188f * fC2_31;
+        float pSH9_35 = -0.59004360437393188f * fS2_31;
+        longlong _S13911 = base_41 + longlong(int(24) >> pair_42) * pitch_42 + longlong(int(24) & pair_42);
+        longlong _S13912 = base_41 + longlong(int(25) >> pair_42) * pitch_42 + longlong(int(25) & pair_42);
+        longlong _S13913 = base_41 + longlong(int(26) >> pair_42) * pitch_42 + longlong(int(26) & pair_42);
+        longlong _S13914 = _S13911 / bounds_stride_41;
+        float2  mm0_1042 = *(bounds_41 + int(_S13914));
+        longlong _S13915 = _S13912 / bounds_stride_41;
+        float2  mm1_1042 = *(bounds_41 + int(_S13915));
+        longlong _S13916 = _S13913 / bounds_stride_41;
+        float2  * _S13917 = bounds_41 + int(_S13916);
+        float _S13918 = mm0_1042.x;
+        float _S13919 = mm1_1042.x;
+        float _S13920 = (*_S13917).x;
+        float3  _S13921 = make_float3 (pSH9_35) * make_float3 (_S13918 + (mm0_1042.y - _S13918) * (float(*(packed_41 + _S13911)) * 0.00001525902189314f), _S13919 + (mm1_1042.y - _S13919) * (float(*(packed_41 + _S13912)) * 0.00001525902189314f), _S13920 + ((*_S13917).y - _S13920) * (float(*(packed_41 + _S13913)) * 0.00001525902189314f));
+        longlong _S13922 = base_41 + longlong(int(27) >> pair_42) * pitch_42 + longlong(int(27) & pair_42);
+        longlong _S13923 = base_41 + longlong(int(28) >> pair_42) * pitch_42 + longlong(int(28) & pair_42);
+        longlong _S13924 = base_41 + longlong(int(29) >> pair_42) * pitch_42 + longlong(int(29) & pair_42);
+        longlong _S13925 = _S13922 / bounds_stride_41;
+        float2  mm0_1043 = *(bounds_41 + int(_S13925));
+        longlong _S13926 = _S13923 / bounds_stride_41;
+        float2  mm1_1043 = *(bounds_41 + int(_S13926));
+        longlong _S13927 = _S13924 / bounds_stride_41;
+        float2  * _S13928 = bounds_41 + int(_S13927);
+        float _S13929 = mm0_1043.x;
+        float _S13930 = mm1_1043.x;
+        float _S13931 = (*_S13928).x;
+        float3  _S13932 = _S13921 + make_float3 (pSH10_35) * make_float3 (_S13929 + (mm0_1043.y - _S13929) * (float(*(packed_41 + _S13922)) * 0.00001525902189314f), _S13930 + (mm1_1043.y - _S13930) * (float(*(packed_41 + _S13923)) * 0.00001525902189314f), _S13931 + ((*_S13928).y - _S13931) * (float(*(packed_41 + _S13924)) * 0.00001525902189314f));
+        longlong _S13933 = base_41 + longlong(int(30) >> pair_42) * pitch_42 + longlong(int(30) & pair_42);
+        longlong _S13934 = base_41 + longlong(int(31) >> pair_42) * pitch_42 + longlong(int(31) & pair_42);
+        longlong _S13935 = base_41 + longlong(int(32) >> pair_42) * pitch_42 + longlong(int(32) & pair_42);
+        longlong _S13936 = _S13933 / bounds_stride_41;
+        float2  mm0_1044 = *(bounds_41 + int(_S13936));
+        longlong _S13937 = _S13934 / bounds_stride_41;
+        float2  mm1_1044 = *(bounds_41 + int(_S13937));
+        longlong _S13938 = _S13935 / bounds_stride_41;
+        float2  * _S13939 = bounds_41 + int(_S13938);
+        float _S13940 = mm0_1044.x;
+        float _S13941 = mm1_1044.x;
+        float _S13942 = (*_S13939).x;
+        float3  _S13943 = _S13932 + make_float3 (pSH11_35) * make_float3 (_S13940 + (mm0_1044.y - _S13940) * (float(*(packed_41 + _S13933)) * 0.00001525902189314f), _S13941 + (mm1_1044.y - _S13941) * (float(*(packed_41 + _S13934)) * 0.00001525902189314f), _S13942 + ((*_S13939).y - _S13942) * (float(*(packed_41 + _S13935)) * 0.00001525902189314f));
+        longlong _S13944 = base_41 + longlong(int(33) >> pair_42) * pitch_42 + longlong(int(33) & pair_42);
+        longlong _S13945 = base_41 + longlong(int(34) >> pair_42) * pitch_42 + longlong(int(34) & pair_42);
+        longlong _S13946 = base_41 + longlong(int(35) >> pair_42) * pitch_42 + longlong(int(35) & pair_42);
+        longlong _S13947 = _S13944 / bounds_stride_41;
+        float2  mm0_1045 = *(bounds_41 + int(_S13947));
+        longlong _S13948 = _S13945 / bounds_stride_41;
+        float2  mm1_1045 = *(bounds_41 + int(_S13948));
+        longlong _S13949 = _S13946 / bounds_stride_41;
+        float2  * _S13950 = bounds_41 + int(_S13949);
+        float _S13951 = mm0_1045.x;
+        float _S13952 = mm1_1045.x;
+        float _S13953 = (*_S13950).x;
+        float3  _S13954 = _S13943 + make_float3 (pSH12_42) * make_float3 (_S13951 + (mm0_1045.y - _S13951) * (float(*(packed_41 + _S13944)) * 0.00001525902189314f), _S13952 + (mm1_1045.y - _S13952) * (float(*(packed_41 + _S13945)) * 0.00001525902189314f), _S13953 + ((*_S13950).y - _S13953) * (float(*(packed_41 + _S13946)) * 0.00001525902189314f));
+        longlong _S13955 = base_41 + longlong(int(36) >> pair_42) * pitch_42 + longlong(int(36) & pair_42);
+        longlong _S13956 = base_41 + longlong(int(37) >> pair_42) * pitch_42 + longlong(int(37) & pair_42);
+        longlong _S13957 = base_41 + longlong(int(38) >> pair_42) * pitch_42 + longlong(int(38) & pair_42);
+        longlong _S13958 = _S13955 / bounds_stride_41;
+        float2  mm0_1046 = *(bounds_41 + int(_S13958));
+        longlong _S13959 = _S13956 / bounds_stride_41;
+        float2  mm1_1046 = *(bounds_41 + int(_S13959));
+        longlong _S13960 = _S13957 / bounds_stride_41;
+        float2  * _S13961 = bounds_41 + int(_S13960);
+        float _S13962 = mm0_1046.x;
+        float _S13963 = mm1_1046.x;
+        float _S13964 = (*_S13961).x;
+        float3  _S13965 = _S13954 + make_float3 (pSH13_35) * make_float3 (_S13962 + (mm0_1046.y - _S13962) * (float(*(packed_41 + _S13955)) * 0.00001525902189314f), _S13963 + (mm1_1046.y - _S13963) * (float(*(packed_41 + _S13956)) * 0.00001525902189314f), _S13964 + ((*_S13961).y - _S13964) * (float(*(packed_41 + _S13957)) * 0.00001525902189314f));
+        longlong _S13966 = base_41 + longlong(int(39) >> pair_42) * pitch_42 + longlong(int(39) & pair_42);
+        longlong _S13967 = base_41 + longlong(int(40) >> pair_42) * pitch_42 + longlong(int(40) & pair_42);
+        longlong _S13968 = base_41 + longlong(int(41) >> pair_42) * pitch_42 + longlong(int(41) & pair_42);
+        longlong _S13969 = _S13966 / bounds_stride_41;
+        float2  mm0_1047 = *(bounds_41 + int(_S13969));
+        longlong _S13970 = _S13967 / bounds_stride_41;
+        float2  mm1_1047 = *(bounds_41 + int(_S13970));
+        longlong _S13971 = _S13968 / bounds_stride_41;
+        float2  * _S13972 = bounds_41 + int(_S13971);
+        float _S13973 = mm0_1047.x;
+        float _S13974 = mm1_1047.x;
+        float _S13975 = (*_S13972).x;
+        float3  _S13976 = _S13965 + make_float3 (pSH14_35) * make_float3 (_S13973 + (mm0_1047.y - _S13973) * (float(*(packed_41 + _S13966)) * 0.00001525902189314f), _S13974 + (mm1_1047.y - _S13974) * (float(*(packed_41 + _S13967)) * 0.00001525902189314f), _S13975 + ((*_S13972).y - _S13975) * (float(*(packed_41 + _S13968)) * 0.00001525902189314f));
+        longlong _S13977 = base_41 + longlong(int(42) >> pair_42) * pitch_42 + longlong(int(42) & pair_42);
+        longlong _S13978 = base_41 + longlong(int(43) >> pair_42) * pitch_42 + longlong(int(43) & pair_42);
+        longlong _S13979 = base_41 + longlong(int(44) >> pair_42) * pitch_42 + longlong(int(44) & pair_42);
+        longlong _S13980 = _S13977 / bounds_stride_41;
+        float2  mm0_1048 = *(bounds_41 + int(_S13980));
+        longlong _S13981 = _S13978 / bounds_stride_41;
+        float2  mm1_1048 = *(bounds_41 + int(_S13981));
+        longlong _S13982 = _S13979 / bounds_stride_41;
+        float2  * _S13983 = bounds_41 + int(_S13982);
+        float _S13984 = mm0_1048.x;
+        float _S13985 = mm1_1048.x;
+        float _S13986 = (*_S13983).x;
+        float3  colors_137 = colors_136 + (_S13976 + make_float3 (pSH15_35) * make_float3 (_S13984 + (mm0_1048.y - _S13984) * (float(*(packed_41 + _S13977)) * 0.00001525902189314f), _S13985 + (mm1_1048.y - _S13985) * (float(*(packed_41 + _S13978)) * 0.00001525902189314f), _S13986 + ((*_S13983).y - _S13986) * (float(*(packed_41 + _S13979)) * 0.00001525902189314f)));
+        if(degree_12 <= int(3))
+        {
+            _S13819 = colors_137;
+            break;
+        }
+        float fTmp0D_31 = z_68 * (-4.68332576751708984f * z2_44 + 2.00713968276977539f);
+        float fTmp1C_31 = 3.31161141395568848f * z2_44 - 0.47308734059333801f;
+        float fTmp2B_31 = -1.77013075351715088f * z_68;
+        float pSH20_30 = 1.9843134880065918f * z_68 * pSH12_42 - 1.00623059272766113f * pSH6_53;
+        float pSH21_24 = fTmp0D_31 * x_74;
+        float pSH19_24 = fTmp0D_31 * y_67;
+        float pSH22_24 = fTmp1C_31 * fC1_44;
+        float pSH18_24 = fTmp1C_31 * fS1_44;
+        float pSH23_24 = fTmp2B_31 * fC2_31;
+        float pSH17_24 = fTmp2B_31 * fS2_31;
+        float pSH24_24 = 0.62583571672439575f * (x_74 * fC2_31 - y_67 * fS2_31);
+        float pSH16_24 = 0.62583571672439575f * (x_74 * fS2_31 + y_67 * fC2_31);
+        longlong _S13987 = base_41 + longlong(int(45) >> pair_42) * pitch_42 + longlong(int(45) & pair_42);
+        longlong _S13988 = base_41 + longlong(int(46) >> pair_42) * pitch_42 + longlong(int(46) & pair_42);
+        longlong _S13989 = base_41 + longlong(int(47) >> pair_42) * pitch_42 + longlong(int(47) & pair_42);
+        longlong _S13990 = _S13987 / bounds_stride_41;
+        float2  mm0_1049 = *(bounds_41 + int(_S13990));
+        longlong _S13991 = _S13988 / bounds_stride_41;
+        float2  mm1_1049 = *(bounds_41 + int(_S13991));
+        longlong _S13992 = _S13989 / bounds_stride_41;
+        float2  * _S13993 = bounds_41 + int(_S13992);
+        float _S13994 = mm0_1049.x;
+        float _S13995 = mm1_1049.x;
+        float _S13996 = (*_S13993).x;
+        float3  _S13997 = make_float3 (pSH16_24) * make_float3 (_S13994 + (mm0_1049.y - _S13994) * (float(*(packed_41 + _S13987)) * 0.00001525902189314f), _S13995 + (mm1_1049.y - _S13995) * (float(*(packed_41 + _S13988)) * 0.00001525902189314f), _S13996 + ((*_S13993).y - _S13996) * (float(*(packed_41 + _S13989)) * 0.00001525902189314f));
+        longlong _S13998 = base_41 + longlong(int(48) >> pair_42) * pitch_42 + longlong(int(48) & pair_42);
+        longlong _S13999 = base_41 + longlong(int(49) >> pair_42) * pitch_42 + longlong(int(49) & pair_42);
+        longlong _S14000 = base_41 + longlong(int(50) >> pair_42) * pitch_42 + longlong(int(50) & pair_42);
+        longlong _S14001 = _S13998 / bounds_stride_41;
+        float2  mm0_1050 = *(bounds_41 + int(_S14001));
+        longlong _S14002 = _S13999 / bounds_stride_41;
+        float2  mm1_1050 = *(bounds_41 + int(_S14002));
+        longlong _S14003 = _S14000 / bounds_stride_41;
+        float2  * _S14004 = bounds_41 + int(_S14003);
+        float _S14005 = mm0_1050.x;
+        float _S14006 = mm1_1050.x;
+        float _S14007 = (*_S14004).x;
+        float3  _S14008 = _S13997 + make_float3 (pSH17_24) * make_float3 (_S14005 + (mm0_1050.y - _S14005) * (float(*(packed_41 + _S13998)) * 0.00001525902189314f), _S14006 + (mm1_1050.y - _S14006) * (float(*(packed_41 + _S13999)) * 0.00001525902189314f), _S14007 + ((*_S14004).y - _S14007) * (float(*(packed_41 + _S14000)) * 0.00001525902189314f));
+        longlong _S14009 = base_41 + longlong(int(51) >> pair_42) * pitch_42 + longlong(int(51) & pair_42);
+        longlong _S14010 = base_41 + longlong(int(52) >> pair_42) * pitch_42 + longlong(int(52) & pair_42);
+        longlong _S14011 = base_41 + longlong(int(53) >> pair_42) * pitch_42 + longlong(int(53) & pair_42);
+        longlong _S14012 = _S14009 / bounds_stride_41;
+        float2  mm0_1051 = *(bounds_41 + int(_S14012));
+        longlong _S14013 = _S14010 / bounds_stride_41;
+        float2  mm1_1051 = *(bounds_41 + int(_S14013));
+        longlong _S14014 = _S14011 / bounds_stride_41;
+        float2  * _S14015 = bounds_41 + int(_S14014);
+        float _S14016 = mm0_1051.x;
+        float _S14017 = mm1_1051.x;
+        float _S14018 = (*_S14015).x;
+        float3  _S14019 = _S14008 + make_float3 (pSH18_24) * make_float3 (_S14016 + (mm0_1051.y - _S14016) * (float(*(packed_41 + _S14009)) * 0.00001525902189314f), _S14017 + (mm1_1051.y - _S14017) * (float(*(packed_41 + _S14010)) * 0.00001525902189314f), _S14018 + ((*_S14015).y - _S14018) * (float(*(packed_41 + _S14011)) * 0.00001525902189314f));
+        longlong _S14020 = base_41 + longlong(int(54) >> pair_42) * pitch_42 + longlong(int(54) & pair_42);
+        longlong _S14021 = base_41 + longlong(int(55) >> pair_42) * pitch_42 + longlong(int(55) & pair_42);
+        longlong _S14022 = base_41 + longlong(int(56) >> pair_42) * pitch_42 + longlong(int(56) & pair_42);
+        longlong _S14023 = _S14020 / bounds_stride_41;
+        float2  mm0_1052 = *(bounds_41 + int(_S14023));
+        longlong _S14024 = _S14021 / bounds_stride_41;
+        float2  mm1_1052 = *(bounds_41 + int(_S14024));
+        longlong _S14025 = _S14022 / bounds_stride_41;
+        float2  * _S14026 = bounds_41 + int(_S14025);
+        float _S14027 = mm0_1052.x;
+        float _S14028 = mm1_1052.x;
+        float _S14029 = (*_S14026).x;
+        float3  _S14030 = _S14019 + make_float3 (pSH19_24) * make_float3 (_S14027 + (mm0_1052.y - _S14027) * (float(*(packed_41 + _S14020)) * 0.00001525902189314f), _S14028 + (mm1_1052.y - _S14028) * (float(*(packed_41 + _S14021)) * 0.00001525902189314f), _S14029 + ((*_S14026).y - _S14029) * (float(*(packed_41 + _S14022)) * 0.00001525902189314f));
+        longlong _S14031 = base_41 + longlong(int(57) >> pair_42) * pitch_42 + longlong(int(57) & pair_42);
+        longlong _S14032 = base_41 + longlong(int(58) >> pair_42) * pitch_42 + longlong(int(58) & pair_42);
+        longlong _S14033 = base_41 + longlong(int(59) >> pair_42) * pitch_42 + longlong(int(59) & pair_42);
+        longlong _S14034 = _S14031 / bounds_stride_41;
+        float2  mm0_1053 = *(bounds_41 + int(_S14034));
+        longlong _S14035 = _S14032 / bounds_stride_41;
+        float2  mm1_1053 = *(bounds_41 + int(_S14035));
+        longlong _S14036 = _S14033 / bounds_stride_41;
+        float2  * _S14037 = bounds_41 + int(_S14036);
+        float _S14038 = mm0_1053.x;
+        float _S14039 = mm1_1053.x;
+        float _S14040 = (*_S14037).x;
+        float3  _S14041 = _S14030 + make_float3 (pSH20_30) * make_float3 (_S14038 + (mm0_1053.y - _S14038) * (float(*(packed_41 + _S14031)) * 0.00001525902189314f), _S14039 + (mm1_1053.y - _S14039) * (float(*(packed_41 + _S14032)) * 0.00001525902189314f), _S14040 + ((*_S14037).y - _S14040) * (float(*(packed_41 + _S14033)) * 0.00001525902189314f));
+        longlong _S14042 = base_41 + longlong(int(60) >> pair_42) * pitch_42 + longlong(int(60) & pair_42);
+        longlong _S14043 = base_41 + longlong(int(61) >> pair_42) * pitch_42 + longlong(int(61) & pair_42);
+        longlong _S14044 = base_41 + longlong(int(62) >> pair_42) * pitch_42 + longlong(int(62) & pair_42);
+        longlong _S14045 = _S14042 / bounds_stride_41;
+        float2  mm0_1054 = *(bounds_41 + int(_S14045));
+        longlong _S14046 = _S14043 / bounds_stride_41;
+        float2  mm1_1054 = *(bounds_41 + int(_S14046));
+        longlong _S14047 = _S14044 / bounds_stride_41;
+        float2  * _S14048 = bounds_41 + int(_S14047);
+        float _S14049 = mm0_1054.x;
+        float _S14050 = mm1_1054.x;
+        float _S14051 = (*_S14048).x;
+        float3  _S14052 = _S14041 + make_float3 (pSH21_24) * make_float3 (_S14049 + (mm0_1054.y - _S14049) * (float(*(packed_41 + _S14042)) * 0.00001525902189314f), _S14050 + (mm1_1054.y - _S14050) * (float(*(packed_41 + _S14043)) * 0.00001525902189314f), _S14051 + ((*_S14048).y - _S14051) * (float(*(packed_41 + _S14044)) * 0.00001525902189314f));
+        longlong _S14053 = base_41 + longlong(int(63) >> pair_42) * pitch_42 + longlong(int(63) & pair_42);
+        longlong _S14054 = base_41 + longlong(int(64) >> pair_42) * pitch_42 + longlong(int(64) & pair_42);
+        longlong _S14055 = base_41 + longlong(int(65) >> pair_42) * pitch_42 + longlong(int(65) & pair_42);
+        longlong _S14056 = _S14053 / bounds_stride_41;
+        float2  mm0_1055 = *(bounds_41 + int(_S14056));
+        longlong _S14057 = _S14054 / bounds_stride_41;
+        float2  mm1_1055 = *(bounds_41 + int(_S14057));
+        longlong _S14058 = _S14055 / bounds_stride_41;
+        float2  * _S14059 = bounds_41 + int(_S14058);
+        float _S14060 = mm0_1055.x;
+        float _S14061 = mm1_1055.x;
+        float _S14062 = (*_S14059).x;
+        float3  _S14063 = _S14052 + make_float3 (pSH22_24) * make_float3 (_S14060 + (mm0_1055.y - _S14060) * (float(*(packed_41 + _S14053)) * 0.00001525902189314f), _S14061 + (mm1_1055.y - _S14061) * (float(*(packed_41 + _S14054)) * 0.00001525902189314f), _S14062 + ((*_S14059).y - _S14062) * (float(*(packed_41 + _S14055)) * 0.00001525902189314f));
+        longlong _S14064 = base_41 + longlong(int(66) >> pair_42) * pitch_42 + longlong(int(66) & pair_42);
+        longlong _S14065 = base_41 + longlong(int(67) >> pair_42) * pitch_42 + longlong(int(67) & pair_42);
+        longlong _S14066 = base_41 + longlong(int(68) >> pair_42) * pitch_42 + longlong(int(68) & pair_42);
+        longlong _S14067 = _S14064 / bounds_stride_41;
+        float2  mm0_1056 = *(bounds_41 + int(_S14067));
+        longlong _S14068 = _S14065 / bounds_stride_41;
+        float2  mm1_1056 = *(bounds_41 + int(_S14068));
+        longlong _S14069 = _S14066 / bounds_stride_41;
+        float2  * _S14070 = bounds_41 + int(_S14069);
+        float _S14071 = mm0_1056.x;
+        float _S14072 = mm1_1056.x;
+        float _S14073 = (*_S14070).x;
+        float3  _S14074 = _S14063 + make_float3 (pSH23_24) * make_float3 (_S14071 + (mm0_1056.y - _S14071) * (float(*(packed_41 + _S14064)) * 0.00001525902189314f), _S14072 + (mm1_1056.y - _S14072) * (float(*(packed_41 + _S14065)) * 0.00001525902189314f), _S14073 + ((*_S14070).y - _S14073) * (float(*(packed_41 + _S14066)) * 0.00001525902189314f));
+        longlong _S14075 = base_41 + longlong(int(69) >> pair_42) * pitch_42 + longlong(int(69) & pair_42);
+        longlong _S14076 = base_41 + longlong(int(70) >> pair_42) * pitch_42 + longlong(int(70) & pair_42);
+        longlong _S14077 = base_41 + longlong(int(71) >> pair_42) * pitch_42 + longlong(int(71) & pair_42);
+        longlong _S14078 = _S14075 / bounds_stride_41;
+        float2  mm0_1057 = *(bounds_41 + int(_S14078));
+        longlong _S14079 = _S14076 / bounds_stride_41;
+        float2  mm1_1057 = *(bounds_41 + int(_S14079));
+        longlong _S14080 = _S14077 / bounds_stride_41;
+        float2  * _S14081 = bounds_41 + int(_S14080);
+        float _S14082 = mm0_1057.x;
+        float _S14083 = mm1_1057.x;
+        float _S14084 = (*_S14081).x;
+        _S13819 = colors_137 + (_S14074 + make_float3 (pSH24_24) * make_float3 (_S14082 + (mm0_1057.y - _S14082) * (float(*(packed_41 + _S14075)) * 0.00001525902189314f), _S14083 + (mm1_1057.y - _S14083) * (float(*(packed_41 + _S14076)) * 0.00001525902189314f), _S14084 + ((*_S14081).y - _S14084) * (float(*(packed_41 + _S14077)) * 0.00001525902189314f)));
+        break;
+    }
+    float3  c_13;
+    for(;;)
+    {
+        float3  c_14 = make_float3 (0.0f);
+        if(lobes_11 <= int(0))
+        {
+            c_13 = c_14;
+            break;
+        }
+        float3  _S14085 = normalize_0(_S13820);
+        int l_11 = int(0);
+        c_13 = c_14;
+        for(;;)
+        {
+            if(l_11 < lobes_11)
+            {
+            }
+            else
+            {
+                break;
+            }
+            float3  _S14086;
+            int _S14087 = sb_base_11 + int(2) * l_11;
+            int _S14088 = int(3) * _S14087;
+            int pair_43 = int((I64_min((row_11.pair_pitch_35), (1LL))));
+            longlong pitch_43 = row_11.pair_pitch_35 + longlong(int(1) - pair_43);
+            longlong _S14089 = row_11.base_35 + longlong(_S14088 >> pair_43) * pitch_43 + longlong(_S14088 & pair_43);
+            int _S14090 = _S14088 + int(1);
+            longlong _S14091 = row_11.base_35 + longlong(_S14090 >> pair_43) * pitch_43 + longlong(_S14090 & pair_43);
+            int _S14092 = _S14088 + int(2);
+            longlong _S14093 = row_11.base_35 + longlong(_S14092 >> pair_43) * pitch_43 + longlong(_S14092 & pair_43);
+            longlong _S14094 = _S14089 / row_11.bounds_stride_35;
+            float2  mm0_1058 = *(row_11.bounds_35 + int(_S14094));
+            longlong _S14095 = _S14091 / row_11.bounds_stride_35;
+            float2  mm1_1058 = *(row_11.bounds_35 + int(_S14095));
+            longlong _S14096 = _S14093 / row_11.bounds_stride_35;
+            float2  * _S14097 = row_11.bounds_35 + int(_S14096);
+            float _S14098 = mm0_1058.x;
+            float _S14099 = _S14098 + (mm0_1058.y - _S14098) * (float(*(row_11.packed_35 + _S14089)) * 0.00001525902189314f);
+            float _S14100 = mm1_1058.x;
+            float _S14101 = _S14100 + (mm1_1058.y - _S14100) * (float(*(row_11.packed_35 + _S14091)) * 0.00001525902189314f);
+            float _S14102 = (*_S14097).x;
+            float _S14103 = _S14102 + ((*_S14097).y - _S14102) * (float(*(row_11.packed_35 + _S14093)) * 0.00001525902189314f);
+            int _S14104 = int(3) * (_S14087 + int(1));
+            longlong _S14105 = row_11.base_35 + longlong(_S14104 >> pair_43) * pitch_43 + longlong(_S14104 & pair_43);
+            int _S14106 = _S14104 + int(1);
+            longlong _S14107 = row_11.base_35 + longlong(_S14106 >> pair_43) * pitch_43 + longlong(_S14106 & pair_43);
+            int _S14108 = _S14104 + int(2);
+            longlong _S14109 = row_11.base_35 + longlong(_S14108 >> pair_43) * pitch_43 + longlong(_S14108 & pair_43);
+            longlong _S14110 = _S14105 / row_11.bounds_stride_35;
+            float2  mm0_1059 = *(row_11.bounds_35 + int(_S14110));
+            longlong _S14111 = _S14107 / row_11.bounds_stride_35;
+            float2  mm1_1059 = *(row_11.bounds_35 + int(_S14111));
+            longlong _S14112 = _S14109 / row_11.bounds_stride_35;
+            float2  * _S14113 = row_11.bounds_35 + int(_S14112);
+            float _S14114 = mm0_1059.x;
+            float _S14115 = _S14114 + (mm0_1059.y - _S14114) * (float(*(row_11.packed_35 + _S14105)) * 0.00001525902189314f);
+            float _S14116 = mm1_1059.x;
+            float _S14117 = _S14116 + (mm1_1059.y - _S14116) * (float(*(row_11.packed_35 + _S14107)) * 0.00001525902189314f);
+            float _S14118 = (*_S14113).x;
+            float _S14119 = _S14118 + ((*_S14113).y - _S14118) * (float(*(row_11.packed_35 + _S14109)) * 0.00001525902189314f);
+            for(;;)
+            {
+                float st_11 = (F32_sin((_S14115)));
+                float d_11 = dot_0(_S14085, make_float3 (st_11 * (F32_cos((_S14117))), st_11 * (F32_sin((_S14117))), (F32_cos((_S14115)))));
+                if(!(d_11 > 0.0f))
+                {
+                    _S14086 = c_14;
+                    break;
+                }
+                float bx_33 = 6.93147182464599609f * _S14099;
+                float bx_34 = 6.93147182464599609f * _S14101;
+                float bx_35 = 6.93147182464599609f * _S14103;
+                _S14086 = make_float3 ((F32_pow((d_11), (4.0f * (F32_exp((_S14119))))))) * make_float3 (((F32_max((bx_33), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_33)))))))))) / 6.93147182464599609f, ((F32_max((bx_34), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_34)))))))))) / 6.93147182464599609f, ((F32_max((bx_35), (0.0f))) + (F32_log((1.0f + (F32_exp((- (F32_abs((bx_35)))))))))) / 6.93147182464599609f);
+                break;
+            }
+            float3  c_15 = c_13 + _S14086;
+            l_11 = l_11 + int(1);
+            c_13 = c_15;
+        }
+        break;
+    }
+    return _S13819 + c_13;
+}
+

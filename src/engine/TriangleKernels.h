@@ -6,8 +6,8 @@
 // the backward entries are Vulkan-only (CUDA backward unported, TS-4 scope;
 // docs/notes/triangle-splatting.md). Triangle rows ride in_splats[6] hardness
 // + [7] ch_coeffs (entries 0-5 are the standard _BasePrimitive3DGS row). No
-// radii output: a triangle has no footprint radius (densification-card
-// concern).
+// radii output: QUAL-5 C1 derives the screen radius host-side from the
+// packed AABB at densify time (opaque.py:125-135 analogue).
 #pragma once
 
 #include "backend/api/BackendTypes.h"
@@ -64,8 +64,14 @@ std::tuple<
     DistortionType dist_type,
     bool output_median,
     bool output_depth,
-    SplatScoreRender score
+    SplatScoreRender score,
+    // QUAL-5 C2: peak-blend accumulator [N]; empty = off. The CUDA leg
+    // ignores it for now (rasterize_triangle_fwd_has_max_blending).
+    const DeviceVector<float>& max_blending_bits = {}
 );
+
+// Whether this backend's triangle fwd fills max_blending_bits (QUAL-5 C2).
+bool rasterize_triangle_fwd_has_max_blending();
 
 // TS-4 raster backward: the caller owns v_splats_w (8 rows -- no 8-row
 // zeros_pool type); v_splats_s zero-allocates when empty. Geometry/hardness/

@@ -1255,8 +1255,8 @@ struct VFragTri_ {
 };
 
 // One sweep step for the triangle entry. Vertex colours are rebuilt from
-// (base, ch0, ch1) as the forward's batch load does; the bundled VJP
-// differentiates the max(base +/- ch, 0) clamp itself (mask "base +/- ch >= 0").
+// (braw, ch0, ch1) as the forward's batch load does; the bundled VJP
+// differentiates the max(braw +/- ch, 0) clamp itself (mask "braw +/- ch >= 0").
 [ForceInline]
 void _rbt_step(RasterTriangleBwdParams p, int pix_id, int active_count,
                int splat_idx, bool active, float3 ray_o, FragTri_ splat,

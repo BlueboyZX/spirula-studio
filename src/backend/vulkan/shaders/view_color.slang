@@ -80,7 +80,7 @@ float3 color_eval<let QBITS : int>(int degree, int lobes, int sb_base,
 void color_vjp<let QBITS : int>(
     int degree, int lobes, int sb_base,
     float3 mean, float3x3 R, float3 t, float3 dc, ColorRow r,
-    float3 v_colors,
+    float3 v_colors, int cmap_mask,
     inout float3 v_dc,
     inout float3 v_sh[kVcMaxShCoeffs],
     inout float3 v_sb[kVcMaxSbCoeffs],
@@ -90,9 +90,12 @@ void color_vjp<let QBITS : int>(
 
     float3 viewdir = mean_viewmat_to_unnormalized_viewdir(mean, R, t);
     float3 rgb = _shv_forward(degree, viewdir, dc, C);
-    float3 v_sh_colors =
-        v_colors * float3(float(rgb.x >= -0.5f), float(rgb.y >= -0.5f),
-                          float(rgb.z >= -0.5f));
+    // cmap_mask=0 skips the +0.5 clamp mask: the triangle pipeline's clamp
+    // moved to the rasterizer's per-vertex max(braw +/- ch, 0) (QUAL-5 C4).
+    float3 v_sh_colors = cmap_mask != 0
+        ? v_colors * float3(float(rgb.x >= -0.5f), float(rgb.y >= -0.5f),
+                            float(rgb.z >= -0.5f))
+        : v_colors;
 
     float3 v_viewdir = float3(0.0f);
     _shv_dir_vjp(degree, viewdir, C, v_sh_colors, v_dc, v_sh, v_viewdir);

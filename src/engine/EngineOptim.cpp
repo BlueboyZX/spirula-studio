@@ -948,9 +948,9 @@ void engine_optim_step(int step, const OptimConfig& cfg) {
         }
     }
 
-    // TS-5 triangle: plain fp32 Adam for hardness (opacity lr) and ch_coeffs
-    // (DC lr), mirroring features_dc above. Rides the fp32 branch, so triangle
-    // requires non_sh_optim_bits = 32. Python gave features_ch the DC rate.
+    // TS-5 triangle: plain fp32 Adam for hardness (opacity lr) and ch_coeffs.
+    // Rides the fp32 branch, so triangle requires non_sh_optim_bits = 32.
+    // QUAL-5 C3: ch takes its own bare 5e-4 (ref trainer.py:37), not the DC rate.
     if (engine().primitive == "triangle" && !non_sh_optim.enabled) {
         fused_adam_step(N,
             DeviceTensorFloat2D(engine().world.hardness),
@@ -964,7 +964,7 @@ void engine_optim_step(int step, const OptimConfig& cfg) {
             DeviceTensorFloat2D(engine().grad.ch_coeffs),
             DeviceTensorFloat2D(engine().optim.g1_ch_coeffs),
             DeviceTensorFloat2D(engine().optim.g2_ch_coeffs),
-            cfg.lr_features_dc, step + 1, per_splat_steps,
+            kTriangleChCoeffsLr, step + 1, per_splat_steps,
             0.0f, 0.0f, SbOptimCells{}, grad_scale, zero_grad);
     }
 

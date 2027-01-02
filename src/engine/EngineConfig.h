@@ -246,6 +246,9 @@ struct DensifyConfig {
     // backstop: the penalty needs room to find a balance above the limit,
     // and a same-step split is what pays for the shrink.
     bool  clip_screen_size_at_refine    = false;
+    // QUAL-5 C2: dataset train-camera count driving the epoch-boundary
+    // visibility prune; 0 disables it (reference: info["n_train"]).
+    int64_t n_train_cameras             = 0;
     float max_world_size                = 0.0f;
     float noise_lr                      = 0.0f;
     float noise_lr_final                = 0.0f;
@@ -323,6 +326,11 @@ struct DensifyConfig {
 // of 30000): the triangle geometry-freeze step. A constant, not a knob --
 // the announced TS-5b knob surface is enable + noise_lr only.
 inline constexpr float kTriangleGeometryStopFraction = 29000.0f / 30000.0f;
+
+// QUAL-5 C3: triangle ch_coeffs Adam LR -- ref trainer.py:37 gives features_ch
+// a bare 0.0025/5 = 5e-4; the port shared lr_features_dc (base 5e-3), 10x the
+// reference (QUAL-4 defect 2: ch saturation -> magenta/cyan fringing).
+inline constexpr float kTriangleChCoeffsLr = 0.0005f;
 
 // The schedule engine_densify_step grows the model on; the trainer's ETA and
 // VRAM forecasts replay it.

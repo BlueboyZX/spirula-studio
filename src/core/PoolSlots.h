@@ -141,7 +141,8 @@ enum class SaveClass : uint8_t {
   X(EngDensifyWorldGradScore       , "eng.densify.world_grad_score",      Splat    , Never) \
   X(EngDensifySampleScore          , "eng.densify.sample_score",          Splat    , Never) \
   X(EngDensifyExportWeights        , "eng.densify.export_weights",        Splat    , Never) \
-  X(EngDensifyOversize             , "eng.densify.oversize",              Splat    , Never) \
+  X(EngDensifyOversize             , "eng.densify.oversize",              Splat    , Never)  \
+  X(EngMbBits                      , "eng.mb_bits",                       Splat    , Never)  \
   X(EngLearnedScoreStats           , "eng.densify.learned_score_stats",   Other    , Never) \
   X(EngRegionWeight                , "eng.region.weight",                 Splat    , Never) \
   X(EngRegionProgram               , "eng.region.program",                Other    , Never) \

@@ -143,20 +143,22 @@ void pb_vjp_3dgut<let cam : CameraModelType, D : ICameraDistortion>(
 
 // Colour VJP with the value-quant bit depth folded from kShValueBits
 // (generic args must be parse-time constants; the branch folds away).
+// cmap_mask=1 keeps the +0.5 clamp mask; 0 skips it (QUAL-5 C4 triangle).
 [ForceInline]
 void pb_color_vjp<D : ICameraDistortion>(PbSplat s, PbCamera<D> c,
                                          ColorRow row, int sb_base,
-                                         float3 v_rgb, inout PbGrads g) {
+                                         float3 v_rgb, int cmap_mask,
+                                         inout PbGrads g) {
     if (kShValueBits == 8)
         color_vjp<8>(kShDegree, kSbLobes, sb_base, s.mean, c.R, c.t, s.dc,
-                     row, v_rgb, g.v_dc, g.v_sh, g.v_sb, g.v_mean, g.v_R,
-                     g.v_t);
+                     row, v_rgb, cmap_mask, g.v_dc, g.v_sh, g.v_sb, g.v_mean,
+                     g.v_R, g.v_t);
     else if (kShValueBits == 16)
         color_vjp<16>(kShDegree, kSbLobes, sb_base, s.mean, c.R, c.t, s.dc,
-                      row, v_rgb, g.v_dc, g.v_sh, g.v_sb, g.v_mean, g.v_R,
-                      g.v_t);
+                      row, v_rgb, cmap_mask, g.v_dc, g.v_sh, g.v_sb, g.v_mean,
+                      g.v_R, g.v_t);
     else
         color_vjp<0>(kShDegree, kSbLobes, sb_base, s.mean, c.R, c.t, s.dc,
-                     row, v_rgb, g.v_dc, g.v_sh, g.v_sb, g.v_mean, g.v_R,
-                     g.v_t);
+                     row, v_rgb, cmap_mask, g.v_dc, g.v_sh, g.v_sb, g.v_mean,
+                     g.v_R, g.v_t);
 }

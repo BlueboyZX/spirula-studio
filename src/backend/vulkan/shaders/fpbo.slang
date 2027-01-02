@@ -214,7 +214,7 @@ void _fpbo_camera_loop<let cam : CameraModelType, D : ICameraDistortion>(
                                           p.dist_coeffs, uint(cid));
         float3 v_rgb = kEval3d != 0 ? scrg_rgb(scrg_row(p.vs_screen, idx))
                                     : scr2_rgb(scr2_row(p.vs_screen, idx));
-        pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, g);
+        pb_color_vjp<D>(s, c, row, int(p.sb_base), v_rgb, 1, g);
     }
 }
 

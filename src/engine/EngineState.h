@@ -324,6 +324,11 @@ struct SplatOptim {
     // refine, zeroed with accum_buffer. Empty when the oversize split
     // channel is off.
     DeviceVector<float>    densify_oversize;       // [max_N], or empty
+    // QUAL-5 C2: peak blend weight (alpha*T) per splat, atomicMax'd by the
+    // triangle rasterizer fwd on training steps; the epoch-boundary
+    // visibility prune reads it. Empty when the backend has no signal.
+    DeviceVector<float>    mb_bits;                  // [max_N], or empty
+    int64_t                mb_seen = 0;              // camera visits this epoch
     // What the last refine step found and did, for the step's loss_dict.
     int64_t last_num_dead      = 0;
     int64_t last_num_relocated = 0;

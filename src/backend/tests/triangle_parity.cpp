@@ -323,15 +323,13 @@ int main() {
                 // PINHOLE sorting depth: the vertex centroid's z.
                 tr.sort_depth =
                     (vert_c[0].z + vert_c[1].z + vert_c[2].z) / 3.0f;
-                // Degree-0 base colour (the native colormap: max(raw + 0.5,
-                // 0), applied once, in the projection) + the ch vertex
-                // offsets, clamped like the colormap.
+                // Degree-0 colour (QUAL-5 C4, ref eval3d.slang:116-119):
+                // SCRT carries braw = raw + 0.5 unclamped; the single clamp
+                // on base +/- ch below IS the reference colormap.
                 V3 raw{0.2820947917738781f * dc[3 * i],
                        0.2820947917738781f * dc[3 * i + 1],
                        0.2820947917738781f * dc[3 * i + 2]};
-                V3 base{std::max(raw.x + 0.5f, 0.0f),
-                        std::max(raw.y + 0.5f, 0.0f),
-                        std::max(raw.z + 0.5f, 0.0f)};
+                V3 base{raw.x + 0.5f, raw.y + 0.5f, raw.z + 0.5f};
                 V3 ch0{ch[6 * i], ch[6 * i + 1], ch[6 * i + 2]};
                 V3 ch1{ch[6 * i + 3], ch[6 * i + 4], ch[6 * i + 5]};
                 auto cmap = [](V3 c) {
