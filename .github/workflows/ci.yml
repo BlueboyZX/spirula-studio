@@ -238,6 +238,12 @@ jobs:
         shell: cmd
         run: build_vulkan\spirula.exe train --help
 
+      # Hosted runners have no GPU, so only the cpu-labeled ctest subset runs
+      # (every cpu test is also headless); GPU-labeled tests stay manual.
+      - name: Tests
+        shell: cmd
+        run: ctest --test-dir build_vulkan -C Release -L cpu --output-on-failure --no-tests=error
+
       - name: Package
         shell: pwsh
         env:
