@@ -248,6 +248,10 @@ static void _engine_step_optim_and_densify(
         SplatStageTimer stage_timer;
         engine_optim_step(step, cfg.optim);
     }
+    // TS-5c annealing: feed the ramped attributes after the optimizer (the
+    // schedule owns hardness.y when on); OFF never reaches here (TS-5 path).
+    if (cfg.anneal.enable)
+        engine_anneal_feed_step(cfg.anneal);
     engine().pca_reg.v_means = DeviceVector<float3>();
     engine().pca_reg.v_quats = DeviceVector<float4>();
     engine().pca_reg.v_scales = DeviceVector<float3>();

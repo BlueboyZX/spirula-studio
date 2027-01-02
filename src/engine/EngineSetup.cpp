@@ -8,6 +8,12 @@
 #include <stdexcept>
 #include <vector>
 
+// TS-5c anneal shadow: the raw learned opacity column and the mapped value
+// last written back. Seeding resets them; a resume re-initializes raw from
+// the stored row on the first feed after the checkpoint load.
+static std::vector<float> s_anneal_raw;
+static std::vector<float> s_anneal_written;
+
 
 void set_data_3dgs(
     int64_t num_splats,
@@ -77,6 +83,64 @@ void engine_seed_triangle_attrs(float init_opacity, float init_edge_hardness) {
     backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
                          (size_t)N * sizeof(float2), backend::MemcpyKind::HostToDevice);
     w.ch_coeffs.zero();
+    s_anneal_raw.clear();
+    s_anneal_written.clear();
+}
+
+
+// TS-5c annealing feed: map the world row's opacity column through this
+// step's floor (the raw learned value tracked host-side so the map does not
+// compound) and own the edge-hardness column (opaque.py, model.py:994-1003).
+void engine_anneal_feed_step(const AnnealConfig& cfg) {
+    auto& w = engine().world;
+    if (w.hardness.data_ptr() == nullptr) return;
+    const int64_t N = engine_get_cur_num_splats();
+    if (N <= 0) return;
+    std::vector<float2> h((size_t)N);
+    backend::memcpy_sync(h.data(), w.hardness.data_ptr(),
+                         (size_t)N * sizeof(float2), backend::MemcpyKind::DeviceToHost);
+    // Resize-preserving (TS-5b): densify grows N between feeds; new rows
+    // start 0/0, so the feed reads their carried device value as the raw
+    // delta -- the identity engine_anneal_shadow_carry is built for.
+    if (s_anneal_raw.size() < (size_t)N) {
+        s_anneal_raw.resize((size_t)N, 0.0f);
+        s_anneal_written.resize((size_t)N, 0.0f);
+    } else if (s_anneal_raw.size() > (size_t)N) {
+        s_anneal_raw.resize((size_t)N);
+        s_anneal_written.resize((size_t)N);
+    }
+    const float f = cfg.opacity_floor;
+    for (int64_t i = 0; i < N; ++i) {
+        float2& r = h[(size_t)i];
+        // raw += Adam's update since the last write-back (the device held
+        // exactly what we wrote), then re-map: floor + (1 - floor) * raw.
+        s_anneal_raw[(size_t)i] += r.x - s_anneal_written[(size_t)i];
+        const float mapped = f + (1.0f - f) * s_anneal_raw[(size_t)i];
+        r.x = mapped;
+        s_anneal_written[(size_t)i] = mapped;
+        r.y = cfg.hardness;   // the schedule owns the edge-hardness column
+    }
+    backend::memcpy_sync(w.hardness.data_ptr(), h.data(),
+                         (size_t)N * sizeof(float2), backend::MemcpyKind::HostToDevice);
+}
+
+
+// TS-5b shadow handoff: rewritten rows (corner children, new tail) take the
+// geometry's parent's raw/written state, so the feed's "raw += device -
+// written" identity survives the rewrite. Grows the shadow to `new_n`.
+void engine_anneal_shadow_carry(int64_t new_n, const int64_t* dst_rows,
+                                const int64_t* src_rows, int64_t count) {
+    if (new_n > (int64_t)s_anneal_raw.size()) {
+        s_anneal_raw.resize((size_t)new_n, 0.0f);
+        s_anneal_written.resize((size_t)new_n, 0.0f);
+    }
+    for (int64_t i = 0; i < count; ++i) {
+        const int64_t d = dst_rows[i], s = src_rows[i];
+        if (d < 0 || d >= (int64_t)s_anneal_raw.size()) continue;
+        if (s < 0 || s >= (int64_t)s_anneal_raw.size()) continue;
+        s_anneal_raw[(size_t)d] = s_anneal_raw[(size_t)s];
+        s_anneal_written[(size_t)d] = s_anneal_written[(size_t)s];
+    }
 }
 
 

@@ -992,6 +992,52 @@ EngineStepConfig build_step_config(const TrainConfig& c, const RunState& st, int
     }
     cfg.background.seed = (uint32_t)(step & 0x7FFFFFFF);
 
+    // ---- anneal (TS-5c) ---------------------------------------------------
+    // opaque.py's ramps: a = (step - warmup) / (stop - warmup) clamped;
+    // floor = 1 - (1 - final)^a. Fractions of the run, so --speed follows.
+    cfg.anneal.enable = c.anneal_enable && c.primitive == "triangle";
+    if (cfg.anneal.enable) {
+        const float horizon = (float)std::max(c.num_iterations, 1);
+        const float warmup  = c.anneal_warmup_fraction * horizon;
+        const float stop    = c.anneal_stop_fraction * horizon;
+        const float a = std::clamp(((float)step - warmup) /
+                                       std::max(stop - warmup, 1.0f), 0.0f, 1.0f);
+        cfg.anneal.opacity_floor = 1.0f - std::pow(
+            std::clamp(1.0f - c.anneal_final_opacity_floor, 0.0f, 1.0f), a);
+        cfg.anneal.hardness = 1.0f - std::pow(
+            std::clamp(1.0f - c.anneal_final_hardness, 0.0f, 1.0f), a);
+    }
+
+    // ---- triangle densify (TS-5b) -----------------------------------------
+    // opaque.py's OpaqueStrategy port, triangle-shaped. Knob defaults ON; OFF
+    // reproduces TS-5's fixed count. Fractions follow the run under --speed.
+    cfg.densify.triangle_enable = c.triangle_densify_enable && c.primitive == "triangle";
+    if (cfg.densify.triangle_enable) {
+        const float horizon = (float)std::max(c.num_iterations, 1);
+        // Hard-prune epoch: opaque.py :277 reuses the anneal warmup constant
+        // (6000 of 30000 = 0.2), so triangle densify reads the same fraction.
+        cfg.densify.triangle_warmup_step =
+            (int)std::lround(c.anneal_warmup_fraction * horizon);
+        // Geometry freeze (opaque.py :213-217): 29000 of 30000. The noise
+        // scaler below keeps its pre-freeze amplitude -- noise never freezes.
+        cfg.densify.triangle_geometry_stop_step =
+            (int)std::lround(kTriangleGeometryStopFraction * horizon);
+        // The relocate masks compare against the resolved anneal floor (the
+        // floater band rises with it); 0 when annealing is off.
+        cfg.densify.triangle_anneal_floor = cfg.anneal.opacity_floor;
+        cfg.densify.triangle_anneal_on = cfg.anneal.enable;
+        // MCMC noise amplitude (opaque.py :243-245): the means LR times the
+        // noise LR times the floor band, from the PRE-freeze LR on purpose.
+        const float sc = std::max(1.0f - cfg.anneal.opacity_floor / 0.45f, 0.0f);
+        cfg.densify.triangle_noise_scaler = sc > 0.0f
+            ? cfg.optim.lr_means * c.triangle_densify_noise_lr * sc : 0.0f;
+        if (step > cfg.densify.triangle_geometry_stop_step) {
+            cfg.optim.lr_means = 0.0f;
+            cfg.optim.lr_quats = 0.0f;
+            cfg.optim.lr_scales = 0.0f;
+        }
+    }
+
     return cfg;
 }
 

@@ -4,11 +4,13 @@
 #include "engine/EngineCommon.h"
 #include "engine/EngineInternal.h"
 #include "engine/EngineState.h"
+#include "engine/TriangleDensify.h"
 #include "core/Env.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <random>
 #include <vector>
 
 
@@ -221,13 +223,524 @@ static float _min_relocate_share(const DensifyConfig& cfg, int step, int max_ste
         * std::min(kMinRelocateRounds / rounds, 1.0f);
 }
 
+// TS-5b triangle densify: the native densify kernels are radii-keyed and the
+// split kernel is a long-axis quat/scale split triangles cannot use, so this
+// branch reads world rows to host, does the machinery there, writes back.
+
+namespace {
+
+// opaque.py OpaqueStrategy constants the triangle branch reads.
+constexpr float kTriHardPruneOpacity    = 0.2f;   // opaque.py :39
+constexpr float kTriGradualPruneOpacity = 0.45f;  // opaque.py :40
+constexpr float kTriMinOpacityScale     = 0.005f; // opaque.py :245
+constexpr float kTriNoiseGateSkip       = 1e-6f;  // gate ~ 0: splat stays put
+
+// One subdivided child row: geometry only; attributes carry by row index.
+struct TriChild { float mean[3]; float quat[4]; float scale[3]; };
+
+// Deterministic per-step rng (the Python strategy draws from torch's global
+// generator; a fixed seed per step keeps runs reproducible).
+std::mt19937 _tri_rng(int step) {
+    return std::mt19937(0x9e3779b9u ^ ((uint32_t)step * 2654435761u));
+}
+
+}  // namespace
+
+// Reads world rows [0, n) to host for the triangle branch.
+static void _tri_read_rows(int64_t n, std::vector<float3>& means,
+                           std::vector<float4>& quats,
+                           std::vector<float3>& scales,
+                           std::vector<float2>& hard) {
+    const auto& w = engine().world;
+    means.resize((size_t)n);
+    quats.resize((size_t)n);
+    scales.resize((size_t)n);
+    hard.resize((size_t)n);
+    backend::memcpy_sync(means.data(), w.means.data_ptr(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(quats.data(), w.quats.data_ptr(),
+                         (size_t)n * sizeof(float4), backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(scales.data(), w.scales.data_ptr(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(hard.data(), w.hardness.data_ptr(),
+                         (size_t)n * sizeof(float2), backend::MemcpyKind::DeviceToHost);
+}
+
+// Writes world rows [0, n) back from host.
+static void _tri_write_rows(int64_t n, const std::vector<float3>& means,
+                            const std::vector<float4>& quats,
+                            const std::vector<float3>& scales,
+                            const std::vector<float2>& hard) {
+    auto& w = engine().world;
+    backend::memcpy_sync(w.means.data_ptr(), means.data(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(w.quats.data_ptr(), quats.data(),
+                         (size_t)n * sizeof(float4), backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(w.scales.data_ptr(), scales.data(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(w.hardness.data_ptr(), hard.data(),
+                         (size_t)n * sizeof(float2), backend::MemcpyKind::HostToDevice);
+}
+
+// Attribute carry for the triangle branch: ch_coeffs [n,2], features_dc [n],
+// features_sh [n,K]. The forward kernels read all three per splat, so children
+// that do not inherit them render black (the native split/clone lack them).
+struct TriAttrs {
+    std::vector<float3> ch;
+    std::vector<float3> dc;
+    std::vector<float3> sh;
+    int64_t ch_cols = 2;
+    int64_t sh_cols = 0;
+};
+
+static void _tri_read_attrs(int64_t n, TriAttrs& a) {
+    auto& w = engine().world;
+    a.ch_cols = w.ch_coeffs.size<1>();
+    a.sh_cols = w.features_sh.size<1>();
+    a.ch.resize((size_t)n * (size_t)a.ch_cols);
+    a.dc.resize((size_t)n);
+    a.sh.resize((size_t)n * (size_t)a.sh_cols);
+    backend::memcpy_sync(a.ch.data(), w.ch_coeffs.data_ptr(),
+                         (size_t)n * (size_t)a.ch_cols * sizeof(float3),
+                         backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(a.dc.data(), w.features_dc.data_ptr(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::DeviceToHost);
+    backend::memcpy_sync(a.sh.data(), w.features_sh.data_ptr(),
+                         (size_t)n * (size_t)a.sh_cols * sizeof(float3),
+                         backend::MemcpyKind::DeviceToHost);
+}
+
+static void _tri_write_attrs(int64_t n, const TriAttrs& a) {
+    auto& w = engine().world;
+    backend::memcpy_sync(w.ch_coeffs.data_ptr(), a.ch.data(),
+                         (size_t)n * (size_t)a.ch_cols * sizeof(float3),
+                         backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(w.features_dc.data_ptr(), a.dc.data(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::HostToDevice);
+    backend::memcpy_sync(w.features_sh.data_ptr(), a.sh.data(),
+                         (size_t)n * (size_t)a.sh_cols * sizeof(float3),
+                         backend::MemcpyKind::HostToDevice);
+}
+
+// MCMC noise for triangles (opaque.py :242-251 + densify.slang's triangle
+// kernel): displace means along the edge-vector covariance, gated by a
+// sigmoid around the low-opacity band, amplitude scaled by the anneal floor.
+static void _tri_noise_step(int step, const DensifyConfig& cfg) {
+    const int64_t n = engine().cur_num_splats;
+    if (n <= 0) return;
+    const float f = cfg.triangle_anneal_floor;
+    // The floor band narrows the noise as the ramp rises; past 0.45 it is 0.
+    const float band = std::max(1.0f - f / kTriGradualPruneOpacity, 0.0f);
+    if (band <= 0.0f || cfg.triangle_noise_scaler <= 0.0f) return;
+    const float min_op = kTriMinOpacityScale * band;
+    const float k = 0.5f / min_op;
+    const float x0 = 1.0f - min_op;
+    auto& w = engine().world;
+
+    // Gate pre-pass on hardness only: when no splat sits inside the band the
+    // geometry round-trip is skipped entirely (the common late-run case).
+    std::vector<float2> hard((size_t)n);
+    backend::memcpy_sync(hard.data(), w.hardness.data_ptr(),
+                         (size_t)n * sizeof(float2), backend::MemcpyKind::DeviceToHost);
+    std::vector<int64_t> passers;
+    std::vector<float> gates;
+    for (int64_t i = 0; i < n; ++i) {
+        const float hx = hard[(size_t)i].x;
+        if (!std::isfinite(hx)) continue;
+        // Exact inverse of the feed's affine map (anneal off: floor 0).
+        const float raw = f < 1.0f ? (hx - f) / (1.0f - f) : hx;
+        const float opac = 1.0f / (1.0f + std::exp(-raw));
+        const float gate = 1.0f / (1.0f + std::exp(-k * ((1.0f - opac) - x0)));
+        if (gate >= kTriNoiseGateSkip) {
+            passers.push_back(i);
+            gates.push_back(gate);
+        }
+    }
+    if (passers.empty()) return;
+
+    std::vector<float3> means, scales;
+    std::vector<float4> quats;
+    _tri_read_rows(n, means, quats, scales, hard);
+
+    std::mt19937 rng = _tri_rng(step);
+    std::uniform_real_distribution<float> u01(0.0f, 1.0f);
+    bool dirty = false;
+    float cached = 0.0f;
+    bool has_cached = false;
+    for (size_t t = 0; t < passers.size(); ++t) {
+        const int64_t i = passers[t];
+        const float3 m = means[(size_t)i];
+        const float4 q = quats[(size_t)i];
+        const float3 s = scales[(size_t)i];
+        float verts[3][3];
+        triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+        float vertc[3] = { 0.0f, 0.0f, 0.0f };
+        for (int v = 0; v < 3; ++v)
+            for (int j = 0; j < 3; ++j) vertc[j] += verts[v][j];
+        for (int j = 0; j < 3; ++j) vertc[j] /= 3.0f;
+        float d[3][3];
+        for (int v = 0; v < 3; ++v)
+            for (int j = 0; j < 3; ++j) d[v][j] = verts[v][j] - vertc[j];
+        // dn = 0.5 * min|di| * normalize(cross(d0, d1)); degenerate -> skip.
+        float cr[3] = { d[0][1] * d[1][2] - d[0][2] * d[1][1],
+                        d[0][2] * d[1][0] - d[0][0] * d[1][2],
+                        d[0][0] * d[1][1] - d[0][1] * d[1][0] };
+        const float crl = std::sqrt(cr[0] * cr[0] + cr[1] * cr[1] + cr[2] * cr[2]);
+        if (crl < 1e-12f) continue;
+        const float l0 = std::sqrt(d[0][0] * d[0][0] + d[0][1] * d[0][1] + d[0][2] * d[0][2]);
+        const float l1 = std::sqrt(d[1][0] * d[1][0] + d[1][1] * d[1][1] + d[1][2] * d[1][2]);
+        const float l2 = std::sqrt(d[2][0] * d[2][0] + d[2][1] * d[2][1] + d[2][2] * d[2][2]);
+        const float dns = 0.5f * std::min(l0, std::min(l1, l2)) / crl;
+        const float dn[3] = { cr[0] * dns, cr[1] * dns, cr[2] * dns };
+        // covar = 0.5 * (outer(d0) + outer(d1) + outer(d2) + outer(dn)) / 3.5
+        float cov[3][3] = { { 0.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 0.0f },
+                            { 0.0f, 0.0f, 0.0f } };
+        const float* vecs[4] = { d[0], d[1], d[2], dn };
+        for (int e = 0; e < 4; ++e)
+            for (int r = 0; r < 3; ++r)
+                for (int c = 0; c < 3; ++c)
+                    cov[r][c] += vecs[e][r] * vecs[e][c];
+        const float cs = 0.5f / 3.5f;
+        for (int r = 0; r < 3; ++r)
+            for (int c = 0; c < 3; ++c) cov[r][c] *= cs;
+        // xi ~ N(0, I): Box-Muller pairs, the second value cached across use.
+        // (The reference's randn3 is a state-hash stream; a seeded rng stream
+        // is equivalent per run.)
+        float xi[3];
+        for (int t2 = 0; t2 < 3; ++t2) {
+            if (has_cached) { xi[t2] = cached; has_cached = false; continue; }
+            const float u1 = std::max(u01(rng), 1e-7f);
+            const float u2 = u01(rng);
+            const float rr = std::sqrt(-2.0f * std::log(u1));
+            xi[t2] = rr * std::cos(6.2831853f * u2);
+            cached = rr * std::sin(6.2831853f * u2);
+            has_cached = true;
+        }
+        // disp = covar * xi * scaler * gate.
+        const float g = gates[t];
+        float disp[3];
+        for (int r = 0; r < 3; ++r) {
+            disp[r] = (cov[r][0] * xi[0] + cov[r][1] * xi[1] + cov[r][2] * xi[2])
+                      * cfg.triangle_noise_scaler * g;
+            if (!std::isfinite(disp[r])) disp[r] = 0.0f;
+        }
+        means[(size_t)i].x += disp[0];
+        means[(size_t)i].y += disp[1];
+        means[(size_t)i].z += disp[2];
+        dirty = true;
+    }
+    if (!dirty) return;
+    backend::memcpy_sync(w.means.data_ptr(), means.data(),
+                         (size_t)n * sizeof(float3), backend::MemcpyKind::HostToDevice);
+}
+
+// TS-5b triangle densify branch: relocate (subdivision into dead slots) +
+// add (corner children into new tail rows) + per-step MCMC noise, mirroring
+// opaque.py's densify(); growth clamps to the pool cap.
+static int64_t _engine_densify_triangle(int step, int max_steps, const DensifyConfig& cfg) {
+    const int64_t cur = engine().cur_num_splats;
+    const int64_t max_n = engine().max_num_splats;
+    if (cur <= 0 || max_n <= 0) return 0;
+    auto& w = engine().world;
+    if (w.means.data_ptr() == nullptr || w.hardness.data_ptr() == nullptr) return 0;
+
+    int64_t num_added = 0;
+    const bool refine_round = cfg.refine_every > 0 && step >= cfg.refine_every &&
+                              step % cfg.refine_every == 0;
+    std::vector<int64_t> carry_dst, carry_src;   // attribute + shadow carry pairs
+
+    if (refine_round) {
+        std::vector<float3> means, scales;
+        std::vector<float4> quats;
+        std::vector<float2> hard;
+        _tri_read_rows(cur, means, quats, scales, hard);
+        std::mt19937 rng = _tri_rng(step);
+
+        // ---- masks (opaque.py :266-285), affine-map analogues --------------
+        // Compared against the device (mapped) column, as the reference
+        // compares its mapped opacities; the raw column only feeds probs.
+        const int stop_step = densify_stop_step(cfg.refine_stop_iter,
+                                                cfg.refine_stop_num_iter, max_steps);
+        const bool low_win = step > cfg.refine_start_iter && step < stop_step;
+        const int warmup_round = cfg.triangle_warmup_step / std::max(cfg.refine_every, 1);
+        const bool hard_epoch = step / std::max(cfg.refine_every, 1) == warmup_round;
+        const float f = cfg.triangle_anneal_floor;
+        // Floater band rises with the anneal floor; off once it reaches 0.45.
+        const float floater_a = (f > 0.0f && f < kTriGradualPruneOpacity)
+            ? f + kTriMinOpacityScale * std::max(1.0f - f / kTriGradualPruneOpacity, 0.0f)
+            : -1.0f;
+        std::vector<int64_t> dead, alive;
+        dead.reserve((size_t)cur / 4 + 16);
+        alive.reserve((size_t)cur + 16);
+        for (int64_t i = 0; i < cur; ++i) {
+            const float hx = hard[(size_t)i].x;
+            if (!std::isfinite(hx)) { dead.push_back(i); continue; }
+            bool kill = false;
+            if (low_win && hx <= cfg.min_opacity) kill = true;
+            if (hard_epoch && hx < kTriHardPruneOpacity) kill = true;
+            if (floater_a >= 0.0f && hx < floater_a) kill = true;
+            if (kill) dead.push_back(i); else alive.push_back(i);
+        }
+        const int64_t n_dead = (int64_t)dead.size();
+        const int64_t n_alive = (int64_t)alive.size();
+
+        // ---- radius proxy + sampling probs ----------------------------------
+        // Max world-space edge (no camera; TS-5 dropped footprint radii). The
+        // reference's live _get_probs is sigmoid-only; the card wants x radius.
+        std::vector<float> probs((size_t)cur, 0.0f);
+        for (int64_t i = 0; i < cur; ++i) {
+            const float3 m = means[(size_t)i];
+            const float4 q = quats[(size_t)i];
+            const float3 s = scales[(size_t)i];
+            float verts[3][3];
+            triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+            float me = 0.0f;
+            for (int a = 0; a < 3; ++a) {
+                const int b = (a + 1) % 3;
+                const float dx = verts[a][0] - verts[b][0];
+                const float dy = verts[a][1] - verts[b][1];
+                const float dz = verts[a][2] - verts[b][2];
+                me = std::max(me, std::sqrt(dx * dx + dy * dy + dz * dz));
+            }
+            const float hx = hard[(size_t)i].x;
+            if (!std::isfinite(hx) || !std::isfinite(me)) continue;
+            const float raw = f < 1.0f ? (hx - f) / (1.0f - f) : hx;
+            probs[(size_t)i] = (1.0f / (1.0f + std::exp(-raw))) * me;
+        }
+
+        // ---- relocate: subdivision into the dead slots ----------------------
+        int64_t n_reloc = 0;
+        if (n_dead > 0 && n_alive > 0) {
+            const int64_t ns = (n_dead + 2) / 3;
+            n_reloc = ns;
+            std::vector<float> probs_alive((size_t)n_alive, 0.0f);
+            for (int64_t k = 0; k < n_alive; ++k)
+                probs_alive[(size_t)k] = probs[(size_t)alive[(size_t)k]];
+            std::vector<int64_t> sampled((size_t)ns);
+            triangle_densify::sample_multinomial(probs_alive.data(), n_alive, ns, rng,
+                                                 sampled.data());
+            // Pass 1: split every sampled parent from the ORIGINAL rows; a
+            // parent sampled twice must not re-split its own medial.
+            std::vector<TriChild> medials((size_t)ns);
+            std::vector<TriChild> corners((size_t)3 * (size_t)ns);
+            std::vector<char> ok((size_t)3 * (size_t)ns, 0);
+            std::vector<char> med_ok((size_t)ns, 0);
+            for (int64_t k = 0; k < ns; ++k) {
+                const int64_t P = sampled[(size_t)k];
+                const float3 m = means[(size_t)P];
+                const float4 q = quats[(size_t)P];
+                const float3 s = scales[(size_t)P];
+                float verts[3][3], medial[3][3], crows[3][3][3];
+                triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+                triangle_densify::split4(verts, medial, crows);
+                float mean[3], quat[4], scale[3];
+                med_ok[(size_t)k] = triangle_densify::row_from_verts(
+                    medial, mean, quat, scale) ? 1 : 0;
+                if (med_ok[(size_t)k])
+                    medials[(size_t)k] = TriChild{ { mean[0], mean[1], mean[2] },
+                                                   { quat[0], quat[1], quat[2], quat[3] },
+                                                   { scale[0], scale[1], scale[2] } };
+                // Stride invariant (probe-9 class): corners store at block
+                // stride ns; Pass-2 reads at THIS stride (knob-lane fix
+                // 28194116). Guard: src/engine/tests/densify_stride_test.cpp.
+                for (int b = 0; b < 3; ++b) {
+                    const size_t idx = (size_t)b * (size_t)ns + (size_t)k;
+                    ok[idx] = triangle_densify::row_from_verts(
+                        crows[b], mean, quat, scale) ? 1 : 0;
+                    if (ok[idx])
+                        corners[idx] = TriChild{ { mean[0], mean[1], mean[2] },
+                                                 { quat[0], quat[1], quat[2], quat[3] },
+                                                 { scale[0], scale[1], scale[2] } };
+                }
+            }
+            // Pass 2: dead row i takes corner (i / ns) of parent sampled[i %
+            // ns] -- the reference's block order; its repeat(3) attribute
+            // tiling is equivalent (verified), so the carry follows the parent.
+            for (int64_t i = 0; i < n_dead; ++i) {
+                const int64_t d = dead[(size_t)i];
+                const int64_t P = sampled[(size_t)(i % ns)];
+                const int b = (int)(i / ns);
+                const size_t idx = (size_t)b * (size_t)ns + (size_t)(i % ns);
+                // Block order above is the stride invariant: idx == i, so every
+                // read lands on a Pass-1-written slot (probe-9 class; knob-lane
+                // fix 28194116; guard: src/engine/tests/densify_stride_test.cpp).
+                if (ok[idx]) {
+                    means[(size_t)d] = float3{ corners[idx].mean[0], corners[idx].mean[1],
+                                               corners[idx].mean[2] };
+                    quats[(size_t)d] = float4{ corners[idx].quat[0], corners[idx].quat[1],
+                                               corners[idx].quat[2], corners[idx].quat[3] };
+                    scales[(size_t)d] = float3{ corners[idx].scale[0], corners[idx].scale[1],
+                                                corners[idx].scale[2] };
+                } else {
+                    // Degenerate child: inherit the parent's original row.
+                    means[(size_t)d] = means[(size_t)P];
+                    quats[(size_t)d] = quats[(size_t)P];
+                    scales[(size_t)d] = scales[(size_t)P];
+                }
+                hard[(size_t)d] = hard[(size_t)P];
+                carry_dst.push_back(d);
+                carry_src.push_back(P);
+            }
+            // Parents keep their attributes; geometry becomes the medial.
+            for (int64_t k = 0; k < ns; ++k) {
+                const int64_t P = sampled[(size_t)k];
+                if (med_ok[(size_t)k]) {
+                    means[(size_t)P] = float3{ medials[(size_t)k].mean[0],
+                                               medials[(size_t)k].mean[1],
+                                               medials[(size_t)k].mean[2] };
+                    quats[(size_t)P] = float4{ medials[(size_t)k].quat[0],
+                                               medials[(size_t)k].quat[1],
+                                               medials[(size_t)k].quat[2],
+                                               medials[(size_t)k].quat[3] };
+                    scales[(size_t)P] = float3{ medials[(size_t)k].scale[0],
+                                                medials[(size_t)k].scale[1],
+                                                medials[(size_t)k].scale[2] };
+                }
+            }
+        }
+
+        // ---- add: corner children into new tail rows ------------------------
+        if (densify_grows_at(cfg, step, max_steps)) {
+            const int64_t cap = densify_cap_at(cfg, step, max_n);
+            const int64_t n_target = densify_target(cfg, cur, cap);
+            const int64_t n_gs = std::max<int64_t>(0, (n_target - cur) / 3);
+            if (n_gs > 0) {
+                std::vector<int64_t> sampled((size_t)n_gs);
+                triangle_densify::sample_multinomial(probs.data(), cur, n_gs, rng,
+                                                     sampled.data());
+                // Same two-pass shape as relocate: tails first (the fallback
+                // reads the parents' pre-medial rows), then the parent writes.
+                std::vector<TriChild> medials((size_t)n_gs);
+                std::vector<TriChild> corners((size_t)3 * (size_t)n_gs);
+                std::vector<char> ok((size_t)3 * (size_t)n_gs, 0);
+                std::vector<char> med_ok((size_t)n_gs, 0);
+                for (int64_t k = 0; k < n_gs; ++k) {
+                    const int64_t P = sampled[(size_t)k];
+                    const float3 m = means[(size_t)P];
+                    const float4 q = quats[(size_t)P];
+                    const float3 s = scales[(size_t)P];
+                    float verts[3][3], medial[3][3], crows[3][3][3];
+                    triangle_densify::verts_from_row(&m.x, &q.x, &s.x, verts);
+                    triangle_densify::split4(verts, medial, crows);
+                    float mean[3], quat[4], scale[3];
+                    med_ok[(size_t)k] = triangle_densify::row_from_verts(
+                        medial, mean, quat, scale) ? 1 : 0;
+                    if (med_ok[(size_t)k])
+                        medials[(size_t)k] = TriChild{ { mean[0], mean[1], mean[2] },
+                                                       { quat[0], quat[1], quat[2], quat[3] },
+                                                       { scale[0], scale[1], scale[2] } };
+                    // Same stride invariant as relocate (probe-9 class): corners
+                    // store at block stride n_gs; Pass-2 reads at this stride.
+                    // Guard: src/engine/tests/densify_stride_test.cpp.
+                    for (int b = 0; b < 3; ++b) {
+                        const size_t idx = (size_t)b * (size_t)n_gs + (size_t)k;
+                        ok[idx] = triangle_densify::row_from_verts(
+                            crows[b], mean, quat, scale) ? 1 : 0;
+                        if (ok[idx])
+                            corners[idx] = TriChild{ { mean[0], mean[1], mean[2] },
+                                                     { quat[0], quat[1], quat[2], quat[3] },
+                                                     { scale[0], scale[1], scale[2] } };
+                    }
+                }
+                means.resize((size_t)(cur + 3 * n_gs));
+                quats.resize((size_t)(cur + 3 * n_gs));
+                scales.resize((size_t)(cur + 3 * n_gs));
+                hard.resize((size_t)(cur + 3 * n_gs));
+                for (int64_t j = 0; j < 3 * n_gs; ++j) {
+                    const int64_t t = cur + j;
+                    const int64_t P = sampled[(size_t)(j % n_gs)];
+                    const int b = (int)(j / n_gs);
+                    const size_t idx = (size_t)b * (size_t)n_gs + (size_t)(j % n_gs);
+                    // idx == j (block order): read lands on a Pass-1-written
+                    // slot; the probe-9 stride defect class violated exactly
+                    // this. Guard: src/engine/tests/densify_stride_test.cpp.
+                    if (ok[idx]) {
+                        means[(size_t)t] = float3{ corners[idx].mean[0], corners[idx].mean[1],
+                                                   corners[idx].mean[2] };
+                        quats[(size_t)t] = float4{ corners[idx].quat[0], corners[idx].quat[1],
+                                                   corners[idx].quat[2], corners[idx].quat[3] };
+                        scales[(size_t)t] = float3{ corners[idx].scale[0], corners[idx].scale[1],
+                                                    corners[idx].scale[2] };
+                    } else {
+                        means[(size_t)t] = means[(size_t)P];
+                        quats[(size_t)t] = quats[(size_t)P];
+                        scales[(size_t)t] = scales[(size_t)P];
+                    }
+                    hard[(size_t)t] = hard[(size_t)P];
+                    carry_dst.push_back(t);
+                    carry_src.push_back(P);
+                }
+                for (int64_t k = 0; k < n_gs; ++k) {
+                    const int64_t P = sampled[(size_t)k];
+                    if (med_ok[(size_t)k]) {
+                        means[(size_t)P] = float3{ medials[(size_t)k].mean[0],
+                                                   medials[(size_t)k].mean[1],
+                                                   medials[(size_t)k].mean[2] };
+                        quats[(size_t)P] = float4{ medials[(size_t)k].quat[0],
+                                                   medials[(size_t)k].quat[1],
+                                                   medials[(size_t)k].quat[2],
+                                                   medials[(size_t)k].quat[3] };
+                        scales[(size_t)P] = float3{ medials[(size_t)k].scale[0],
+                                                    medials[(size_t)k].scale[1],
+                                                    medials[(size_t)k].scale[2] };
+                    }
+                }
+                num_added = 3 * n_gs;
+            }
+        }
+
+        // ---- write back geometry + carried hardness -------------------------
+        const int64_t n_new = cur + num_added;
+        _tri_write_rows(n_new, means, quats, scales, hard);
+
+        // ---- attribute carry (ch_coeffs / features_dc / features_sh) --------
+        TriAttrs attrs;
+        _tri_read_attrs(cur, attrs);
+        attrs.ch.resize((size_t)n_new * (size_t)attrs.ch_cols);
+        attrs.dc.resize((size_t)n_new);
+        attrs.sh.resize((size_t)n_new * (size_t)attrs.sh_cols);
+        for (size_t c = 0; c < carry_dst.size(); ++c) {
+            const int64_t d = carry_dst[c], s = carry_src[c];
+            for (int64_t x = 0; x < attrs.ch_cols; ++x)
+                attrs.ch[(size_t)d * (size_t)attrs.ch_cols + (size_t)x] =
+                    attrs.ch[(size_t)s * (size_t)attrs.ch_cols + (size_t)x];
+            attrs.dc[(size_t)d] = attrs.dc[(size_t)s];
+            for (int64_t x = 0; x < attrs.sh_cols; ++x)
+                attrs.sh[(size_t)d * (size_t)attrs.sh_cols + (size_t)x] =
+                    attrs.sh[(size_t)s * (size_t)attrs.sh_cols + (size_t)x];
+        }
+        _tri_write_attrs(n_new, attrs);
+
+        // ---- anneal shadow carry (TS-5c deviation 5) ------------------------
+        if (!carry_dst.empty())
+            engine_anneal_shadow_carry(n_new, carry_dst.data(), carry_src.data(),
+                                       (int64_t)carry_dst.size());
+
+        // Round log mirrors the native [densify] line; the count-trajectory
+        // receipt parses it.
+        std::fprintf(stderr,
+                     "[densify] step=%d triangle n=%lld dead=%lld relocated=%lld "
+                     "added=%lld floor=%.3f\n",
+                     step, (long long)(cur + num_added), (long long)n_dead,
+                     (long long)n_reloc, (long long)num_added, (double)f);
+    }
+
+    // ---- per-step MCMC noise (opaque.py :242-251) ---------------------------
+    _tri_noise_step(step, cfg);
+
+    engine().cur_num_splats = cur + num_added;
+    DevicePool::global().set_splat_counts(engine().cur_num_splats, max_n);
+    return num_added;
+}
+
 int engine_densify_step(int step, int max_steps, const DensifyConfig& cfg) {
     StepTimingScope timing(StepPart::Densify, StepScale::Splats);
-    // TS-5 triangle: densify/prune/noise not ported -- the native path keys on
-    // radii (triangles have none) and split/clone copies lack hardness/ch_coeffs,
-    // so grown splats would seed dead. Port is follow-up (triangle-splatting.md).
-    if (engine().primitive == "triangle")
-        return 0;
+    // TS-5b: the triangle branch is the ported OpaqueStrategy machinery; the
+    // knob OFF reproduces TS-5's fixed-count behavior.
+    if (engine().primitive == "triangle") {
+        if (!cfg.triangle_enable) return 0;
+        return _engine_densify_triangle(step, max_steps, cfg);
+    }
     int64_t cur_num_splats = engine().cur_num_splats;
     int64_t max_num_splats = engine().max_num_splats;
     bool quantize_sh = engine().optim.sh_quantize_enabled();

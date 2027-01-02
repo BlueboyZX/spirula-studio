@@ -225,6 +225,21 @@ inline bool train_choice_valid(const std::string& value, const char* choices) {
     X(int, stereo_init_max_points, 256000, "splats", "advanced", "")        \
     X(int, stereo_init_anchors, 28, "splats", "expert", "")                 \
                                                                              \
+    /* Annealing (TS-5c): triangle-only ramps; off by default, so TS-5      \
+       behavior. Defaults read from opaque.py (0.99 / 0.9999 / 6000 of      \
+       30000 / full horizon); fractions follow the run under --speed. */      \
+    X(bool, anneal_enable, false, "splats", "advanced", "")                  \
+    X(float, anneal_final_hardness, 0.99f, "splats", "expert", "")           \
+    X(float, anneal_final_opacity_floor, 0.9999f, "splats", "expert", "")    \
+    X(float, anneal_warmup_fraction, 0.2f, "splats", "expert", "")           \
+    X(float, anneal_stop_fraction, 1.0f, "splats", "expert", "")             \
+                                                                             \
+    /* Triangle densify (TS-5b): the OpaqueStrategy port -- subdivision,     \
+       relocation, freeze, noise. Default ON; OFF = TS-5 fixed count. The    \
+       noise LR keeps Python's 5e5 scale, not the 3dgs noise_lr's. */        \
+    X(bool, triangle_densify_enable, true, "splats", "advanced", "")        \
+    X(float, triangle_densify_noise_lr, 500000.0f, "splats", "advanced", "") \
+                                                                             \
     /* ==== detail -- how many splats there are and where they go ==== */    \
     X(std::string, quality, "medium", "detail", "basic", "low|medium|high|ultra") \
     X(std::string, speed, "quality", "detail", "basic", "quality|balanced|fast|ultrafast") \
@@ -750,14 +765,20 @@ inline void train_resolve_macros(TrainConfig& c,
         put("num_iterations", c.num_iterations,
             (int)std::lround((float)full_steps * pace.run_share));
     if (paced) {
-        put("schedule_scale", c.schedule_scale, pace.schedule_scale);
-        put("rate_boost", c.rate_boost, pace.rate_boost);
-        put("rate_boost_steps", c.rate_boost_steps,
-            (int)std::lround((float)full_steps * pace.boost_share));
-        put("reset_split_parent", c.reset_split_parent, pace.reset_split_parent);
-        if (c.speed != "quality")
-            put("long_axis_split_opacity_k", c.long_axis_split_opacity_k,
-                train_quick_split_opacity());
+        // Compression churns a triangle's absolute-step densify schedule into
+        // an early cap (QUAL-1: +0.74 dB uncompressed), so triangle keeps the
+        // level's run length only; hand-passing the bundle restores the old way.
+        const bool compress = c.primitive != "triangle";
+        if (compress) {
+            put("schedule_scale", c.schedule_scale, pace.schedule_scale);
+            put("rate_boost", c.rate_boost, pace.rate_boost);
+            put("rate_boost_steps", c.rate_boost_steps,
+                (int)std::lround((float)full_steps * pace.boost_share));
+            put("reset_split_parent", c.reset_split_parent, pace.reset_split_parent);
+            if (c.speed != "quality")
+                put("long_axis_split_opacity_k", c.long_axis_split_opacity_k,
+                    train_quick_split_opacity());
+        }
     }
 
     // Score the splat-placement error in a way that a person walking through
